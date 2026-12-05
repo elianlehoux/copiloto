@@ -269,14 +269,20 @@ public final class NavIndex: @unchecked Sendable {
             }
 
             func ordered(_ list: [NavPoint]) -> [NavPoint] {
-                guard let near else { return list }
-                // Con un punto de referencia, lo más cercano primero dentro de cada grupo.
-                return list.sorted {
-                    Geo.distanceMeters($0.coordinate, near) < Geo.distanceMeters($1.coordinate, near)
-                }
+                list.sorted { NavIndex.relevance($0, near: near) > NavIndex.relevance($1, near: near) }
             }
             return Array((ordered(exact) + ordered(prefix) + ordered(byName)).prefix(limit))
         }
+    }
+
+    /// Puntaje para ordenar resultados: lo importante primero (un aeropuerto grande gana a una
+    /// pista de tierra) y, con un punto de referencia, lo lejano baja (Córdoba de Argentina
+    /// antes que Córdoba de España si estás mirando Argentina). 1.000 m de pista pesan
+    /// lo mismo que 1.000 NM de distancia.
+    static func relevance(_ p: NavPoint, near: Coordinate?) -> Double {
+        let importance = Double(p.kind == .airport ? p.rank : p.rank / 4) / 1_000
+        guard let near else { return importance }
+        return importance - Geo.distanceNm(p.coordinate, near) / 1_000
     }
 
     /// Palabras para la búsqueda por nombre, sin acentos ni signos.

@@ -24,6 +24,26 @@ struct MapaView: View {
                 MapPolyline(coordinates: RutaDemo.coordenadas, contourStyle: .geodesic)
                     .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 4, lineCap: .round))
             }
+            if let apt = nav.aeropuerto {
+                // Pistas del aeropuerto elegido, con su número en cada cabecera.
+                ForEach(Array(apt.runways.enumerated()), id: \.offset) { _, pista in
+                    MapPolyline(coordinates: pista.ends.map(\.coordinate.cl))
+                        .stroke(Color(white: 0.28), style: StrokeStyle(lineWidth: 8, lineCap: .butt))
+                    MapPolyline(coordinates: pista.ends.map(\.coordinate.cl))
+                        .stroke(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 1, dash: [6, 6]))
+                }
+                ForEach(apt.runways.flatMap(\.ends), id: \.ident) { cabecera in
+                    Annotation(cabecera.ident, coordinate: cabecera.coordinate.cl, anchor: .center) {
+                        Text(cabecera.ident)
+                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Color(white: 0.2), in: Capsule())
+                    }
+                    .annotationTitles(.hidden)
+                }
+            }
             ForEach(puntosVisibles) { punto in
                 Annotation(punto.ident, coordinate: punto.coordinate.cl, anchor: .center) {
                     SimboloPunto(punto: punto, seleccionado: nav.seleccionado?.id == punto.id, conEtiqueta: muestraEtiqueta(punto))

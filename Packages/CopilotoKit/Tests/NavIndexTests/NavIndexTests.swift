@@ -115,6 +115,23 @@ struct NavIndexTests {
         #expect(NavIndex.isUpToDate(at: url, xplaneRoot: root))
     }
 
+    @Test func ordenaPorImportanciaYDistancia() throws {
+        let (index, _) = try buildFixtureIndex()
+        // Por nombre, el aeropuerto con pista pavimentada larga va antes que el helipuerto.
+        #expect(try index.search("prueba").first?.ident == "XPRU")
+        func p(_ ident: String, rank: Int, lat: Double, lon: Double) -> NavPoint {
+            NavPoint(id: 0, kind: .airport, ident: ident, name: "", region: "", coordinate: Coordinate(latitude: lat, longitude: lon), detail: nil, rank: rank)
+        }
+        let aqui = Coordinate(latitude: -33, longitude: -61)
+        let grandeCerca = p("SACO", rank: 3_200, lat: -31.3, lon: -64.2)
+        let chicoCerca = p("SACD", rank: 1_000, lat: -33.2, lon: -60.9)
+        let lejos = p("LEBA", rank: 1_380, lat: 37.8, lon: -4.8)
+        let orden = [chicoCerca, lejos, grandeCerca].sorted {
+            NavIndex.relevance($0, near: aqui) > NavIndex.relevance($1, near: aqui)
+        }
+        #expect(orden.map(\.ident) == ["SACO", "SACD", "LEBA"])
+    }
+
     @Test func palabrasDeBusqueda() {
         #expect(NavIndex.searchTokens("Córdoba, Ing. Taravella") == ["cordoba", "ing", "taravella"])
     }
