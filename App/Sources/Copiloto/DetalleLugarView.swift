@@ -22,9 +22,10 @@ struct DetalleLugarView: View {
                     vacio
                 }
             }
-            .padding(16)
+            .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(Estilo.fondo)
     }
 
     private var vacio: some View {
@@ -174,12 +175,10 @@ struct DetalleLugarView: View {
 
     private func seccion<C: View>(_ titulo: String, @ViewBuilder _ contenido: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(titulo).font(.subheadline.weight(.semibold))
+            Text(titulo).font(Estilo.titulo)
             contenido()
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
+        .tarjeta()
     }
 
     private func dato(_ nombre: String, _ valor: String) -> some View {

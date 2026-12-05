@@ -52,9 +52,9 @@ struct PruebasView: View {
                     EmptyView()
                 }
             }
-            .padding(16)
+            .padding(12)
         }
-        .background(.background.secondary)
+        .background(Estilo.fondo)
     }
 }
 
@@ -68,7 +68,7 @@ private struct Tarjeta<Acciones: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 icono
-                Text("\(numero). \(titulo)").font(.headline)
+                Text("\(numero). \(titulo)").font(Estilo.titulo)
             }
             switch estado {
             case .pendiente(let texto), .enCurso(let texto):
@@ -83,10 +83,7 @@ private struct Tarjeta<Acciones: View>: View {
             }
             acciones
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(.background, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
+        .tarjeta()
     }
 
     @ViewBuilder private var icono: some View {

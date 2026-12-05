@@ -86,6 +86,17 @@ final class RutaModel {
     var rutaElegida: RouteOption? { opciones.indices.contains(elegida) ? opciones[elegida] : nil }
 
     /// Nivel para buscar rutas: el elegido, o uno típico del avión (decide aerovías altas o bajas).
+    /// Nombre del aeropuerto para mostrar debajo del código ("Aeroparque Jorge Newbery").
+    func nombreAeropuerto(_ texto: String, indice: NavIndex?) -> String? {
+        let codigo = texto.trimmingCharacters(in: .whitespaces).uppercased()
+        guard codigo.count >= 3, codigo.count <= 7, let indice else { return nil }
+        if let guardado = nombres[codigo] { return guardado }
+        let nombre = (try? indice.airport(codigo))?.name.capitalized
+        nombres[codigo] = nombre
+        return nombre
+    }
+    @ObservationIgnored private var nombres: [String: String?] = [:]
+
     var nivelParaRuta: Int { nivelManual ?? (avion.category == .jet ? 350 : 80) }
 
     var cargaEfectivaKg: Double { cargaKg ?? avion.typicalPayloadKg }

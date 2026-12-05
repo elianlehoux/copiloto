@@ -68,8 +68,9 @@ struct CabinaView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .padding(10)
-                Divider()
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 4)
                 switch panel {
                 case .ruta: RutaView()
                 case .lugar: DetalleLugarView()
@@ -77,6 +78,7 @@ struct CabinaView: View {
                 }
             }
             .frame(width: 360)
+            .background(Estilo.fondo)
         }
         .navigationTitle("Copiloto")
         .navigationSubtitle("Fase 3 · cargar y volar en X-Plane")
