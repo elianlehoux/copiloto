@@ -677,9 +677,9 @@ private struct TarjetaCargar: View {
         switch avion.category {
         case .jet:
             return [
-                "En el FMC apretá RTE.",
-                "En CO ROUTE escribí \(nombre) y apretá la tecla de al lado: se cargan salida, aerovías y llegada.",
-                "Apretá ACTIVATE y después EXEC (se ilumina).",
+                "En el FMC apretá INDEX → ROUTE MENU → CO ROUTE LIST.",
+                "Elegí «\(nombre).F» con la tecla de al lado: se cargan salida, aerovías, llegada y aproximación.",
+                "Arriba dice ACT FPLN: la ruta ya está activa. Si se prende la luz de EXEC, apretala.",
                 "En LEGS revisá que los puntos coincidan con el mapa de Copiloto.",
             ]
         case .piston:
