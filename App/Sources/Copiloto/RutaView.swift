@@ -437,6 +437,11 @@ private struct TarjetaClima: View {
             aeropuerto(titulo: "Llegada", icao: ruta.destino, metar: ruta.metarDestino,
                        pista: ruta.pistaLlegada, viento: ruta.vientoLlegada,
                        sinViento: ruta.llegada.pista.map { "la \($0), la que tiene mejor aproximación" })
+            if let eta = ruta.llegadaEstimada, !ruta.climaNoDisponible {
+                Divider()
+                PronosticoLlegada(eta: eta, destino: ruta.destino, taf: ruta.tafDestino,
+                                  alternativo: ruta.alternativo?.ident, tafAlternativo: ruta.tafAlternativo, verCrudo: verCrudo)
+            }
         }
         .padding(12)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
@@ -527,6 +532,70 @@ private struct TarjetaProcedimientos: View {
                             .foregroundStyle(wp.restriction == nil ? Color.secondary.opacity(0.5) : Color.purple)
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Qué dice el pronóstico (TAF) para la hora de llegada, en el destino y en el alternativo.
+private struct PronosticoLlegada: View {
+    let eta: Date
+    let destino: String
+    let taf: Taf?
+    let alternativo: String?
+    let tafAlternativo: Taf?
+    let verCrudo: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Pronóstico si salís ahora (llegada \(eta.formatted(date: .omitted, time: .shortened)))")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            fila(destino, taf, hora: eta)
+            if let alternativo {
+                // Al alternativo se llegaría más o menos una hora después.
+                fila("\(alternativo) (alternativo)", tafAlternativo, hora: eta.addingTimeInterval(3_600))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func fila(_ titulo: String, _ taf: Taf?, hora: Date) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(titulo).font(.caption.monospaced().weight(.bold))
+                if let peor = taf?.worstCategory(at: hora) {
+                    Text(peor.code)
+                        .font(.caption2.weight(.bold))
+                        .padding(.horizontal, 4)
+                        .background(TarjetaClima.color(peor.code).opacity(0.2), in: Capsule())
+                        .foregroundStyle(TarjetaClima.color(peor.code))
+                }
+            }
+            if let taf {
+                let c = taf.conditions(at: hora)
+                if let main = c.main {
+                    Text(main.summary.isEmpty ? "sin cambios importantes" : main.summary).font(.callout)
+                } else {
+                    Text("El pronóstico no llega a esa hora.").font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(Array(c.possible.enumerated()), id: \.offset) { _, p in
+                    Text("Puede haber" + (p.probability.map { " (\($0) %)" } ?? "") + ": \(p.summary)")
+                        .font(.caption)
+                        .foregroundStyle(p.category >= .ifr ? Color.orange : Color.secondary)
+                }
+                if let peor = taf.worstCategory(at: hora), peor >= .ifr {
+                    Label(peor.meaning.prefix(1).uppercased() + peor.meaning.dropFirst() + ".", systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                if verCrudo {
+                    Text(taf.raw).font(.caption.monospaced()).textSelection(.enabled).foregroundStyle(.secondary)
+                }
+            } else {
+                Text("Sin pronóstico (los aeródromos chicos no publican TAF).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }

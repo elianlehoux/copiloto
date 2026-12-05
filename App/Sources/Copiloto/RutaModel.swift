@@ -45,6 +45,9 @@ final class RutaModel {
     private(set) var altitudTransicion: Int?
     private(set) var metarOrigen: Metar?
     private(set) var metarDestino: Metar?
+    /// Pronósticos del destino y del alternativo (aeródromos chicos no tienen).
+    private(set) var tafDestino: Taf?
+    private(set) var tafAlternativo: Taf?
     /// Pistas elegidas por viento (si había viento como para elegir).
     private(set) var vientoSalida: RunwayWind?
     private(set) var vientoLlegada: RunwayWind?
@@ -122,6 +125,9 @@ final class RutaModel {
             weight: peso
         ))
     }
+
+    /// Hora estimada de llegada si se sale ahora.
+    var llegadaEstimada: Date? { plan.map { Date().addingTimeInterval($0.flightMinutes * 60) } }
 
     var calculando: Bool {
         if case .calculando = estado { return true }
@@ -325,6 +331,8 @@ final class RutaModel {
                         cruiseFL: nivel, alternatives: 3
                     ))
                     let alternativo = try? AlternatePicker.pick(for: d, excluding: [o], minRunwayM: pistaMinima, in: indice)
+                    // Pronósticos (TAF) del destino y del alternativo, si tienen.
+                    let tafs = try? await clima.tafs(for: [d] + [alternativo?.ident].compactMap { $0 })
 
                     // Viento en altura al nivel de crucero, sobre los puntos de todas las alternativas.
                     var vientosRuta: [WindVector] = []
@@ -358,6 +366,7 @@ final class RutaModel {
                         procedimientosDestino: procsD,
                         altitudTransicion: procsO?.transitionAltitudeFt ?? procsD?.transitionAltitudeFt,
                         metarOrigen: mO, metarDestino: mD,
+                        tafDestino: tafs?[d], tafAlternativo: alternativo.flatMap { tafs?[$0.ident] },
                         vientoSalida: vientoO, vientoLlegada: vientoD,
                         climaNoDisponible: metars == nil,
                         vientosAltura: vientosRuta, nivelVientosHpa: hPa
@@ -376,6 +385,8 @@ final class RutaModel {
                 altitudTransicion = r.altitudTransicion
                 metarOrigen = r.metarOrigen
                 metarDestino = r.metarDestino
+                tafDestino = r.tafDestino
+                tafAlternativo = r.tafAlternativo
                 vientoSalida = r.vientoSalida
                 vientoLlegada = r.vientoLlegada
                 climaNoDisponible = r.climaNoDisponible
@@ -424,6 +435,8 @@ final class RutaModel {
         var altitudTransicion: Int?
         var metarOrigen: Metar?
         var metarDestino: Metar?
+        var tafDestino: Taf?
+        var tafAlternativo: Taf?
         var vientoSalida: RunwayWind?
         var vientoLlegada: RunwayWind?
         var climaNoDisponible: Bool

@@ -70,3 +70,67 @@ struct WindsAloftTests {
         #expect(try WindsAloftClient.decode(uno, level: 700).first?.speedKt == 12)
     }
 }
+
+@Suite("Pronóstico (TAF)")
+struct TafTests {
+    // Pronóstico inventado para XORI, desde t0 por 24 horas.
+    static let t0 = 1_800_000_000.0
+    static let json = """
+    [{"icaoId":"XORI","rawTAF":"TAF XORI ... (inventado)","validTimeFrom":\(t0),"validTimeTo":\(t0 + 86_400),
+      "fcsts":[
+        {"timeFrom":\(t0),"timeTo":\(t0 + 43_200),"fcstChange":null,"wdir":270,"wspd":10,"visib":"6+","clouds":[{"cover":"SCT","base":3000}]},
+        {"timeFrom":\(t0 + 10_800),"timeTo":\(t0 + 43_200),"fcstChange":"BECMG","wdir":360,"wspd":15,"wgst":25,"visib":null,"clouds":[]},
+        {"timeFrom":\(t0 + 21_600),"timeTo":\(t0 + 36_000),"fcstChange":"TEMPO","visib":1.9,"wxString":"RA","clouds":[{"cover":"BKN","base":800}]},
+        {"timeFrom":\(t0 + 43_200),"timeTo":\(t0 + 86_400),"fcstChange":"FM","wdir":"VRB","wspd":5,"visib":0.5,"wxString":"FG","clouds":[{"cover":"OVC","base":400}]}
+      ]},
+     {"icaoId":"XDES","rawTAF":"sin fcsts"}]
+    """
+
+    func taf() throws -> Taf {
+        let all = try TafDecoder.decode(Data(Self.json.utf8))
+        #expect(all.count == 1)
+        return try #require(all.first)
+    }
+
+    func at(_ hours: Double) -> Date { Date(timeIntervalSince1970: Self.t0 + hours * 3_600) }
+
+    @Test func categorias() {
+        #expect(FlightCategory(ceilingFt: nil, visibilitySM: 10) == .vfr)
+        #expect(FlightCategory(ceilingFt: 2_500, visibilitySM: 10) == .mvfr)
+        #expect(FlightCategory(ceilingFt: 800, visibilitySM: 10) == .ifr)
+        #expect(FlightCategory(ceilingFt: nil, visibilitySM: 0.5) == .lifr)
+        #expect(FlightCategory.ifr > .mvfr)
+    }
+
+    @Test func condicionesALaHora() throws {
+        let t = try taf()
+        #expect(t.periods.count == 4)
+        let temprano = t.conditions(at: at(1))
+        #expect(temprano.main?.windDirection == 270 && temprano.possible.isEmpty)
+        #expect(t.worstCategory(at: at(1)) == .vfr)
+        // BECMG cambia el viento y deja las nubes.
+        let despues = try #require(t.conditions(at: at(4)).main)
+        #expect(despues.windDirection == 360 && despues.gustKt == 25)
+        #expect(despues.visibilitySM == 6)
+        // TEMPO: puede haber lluvia con techo bajo.
+        let tempo = t.conditions(at: at(7))
+        #expect(tempo.main?.category == .vfr)
+        #expect(tempo.possible.first?.summary.contains("lluvia") == true)
+        #expect(t.worstCategory(at: at(7)) == .ifr)
+        // FM: niebla.
+        #expect(t.worstCategory(at: at(13)) == .lifr)
+        #expect(t.conditions(at: at(13)).main?.summary.contains("niebla") == true)
+        // Fuera de la validez, nada.
+        #expect(t.worstCategory(at: at(30)) == nil)
+    }
+
+    @Test func pideTafAlServidor() async throws {
+        let client = WeatherClient(fetch: { url in
+            #expect(url.absoluteString.contains("/api/data/taf"))
+            #expect(url.absoluteString.contains("XORI,XDES"))
+            return Data(TafTests.json.utf8)
+        })
+        let tafs = try await client.tafs(for: ["xori", "xdes"])
+        #expect(tafs.keys.sorted() == ["XORI"])
+    }
+}

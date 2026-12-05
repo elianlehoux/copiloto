@@ -152,6 +152,9 @@ public actor WeatherClient {
         return result
     }
 
+    /// Para otros pedidos del mismo cliente (TAF).
+    func fetchData(_ url: URL) async throws -> Data { try await fetch(url) }
+
     static let urlSessionFetch: Fetch = { url in
         var request = URLRequest(url: url, timeoutInterval: 8)
         request.setValue("Copiloto/0.1", forHTTPHeaderField: "User-Agent")
