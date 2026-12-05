@@ -68,7 +68,7 @@ struct MapaView: View {
     private func muestraEtiqueta(_ p: NavPoint) -> Bool {
         let span = max(nav.regionVisible.span.latitudeDelta, nav.regionVisible.span.longitudeDelta)
         switch p.kind {
-        case .airport: return span < 12 || p.rank >= 3_000
+        case .airport: return p.rank >= 3_000 || (span < 12 && p.rank >= 1_500) || span < 1.5
         case .vor: return span < 8
         case .ndb, .dme: return span < 3
         case .fix, .terminalFix: return span < 1.5

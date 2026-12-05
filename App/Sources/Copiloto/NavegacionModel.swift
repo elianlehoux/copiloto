@@ -68,9 +68,22 @@ final class NavegacionModel {
                 estado = .listo("AIRAC \(info.cycle ?? "?") · \(info.airportCount.formatted()) aeropuertos")
                 actualizarMapa()
                 if !textoBusqueda.isEmpty { buscar() }
+                abrirConParametrosDePrueba(indice)
             } catch {
                 estado = .error(String(describing: error))
             }
+        }
+    }
+
+    /// Para probar la app sin tocarla (capturas automáticas):
+    /// `open --env COPILOTO_ELEGIR=SABE --env COPILOTO_BUSCAR=cordoba Copiloto.app`
+    private func abrirConParametrosDePrueba(_ indice: NavIndex) {
+        let env = ProcessInfo.processInfo.environment
+        if let codigo = env["COPILOTO_ELEGIR"], let punto = try? indice.search(codigo, limit: 1).first {
+            seleccionar(punto)
+        }
+        if let texto = env["COPILOTO_BUSCAR"] {
+            textoBusqueda = texto
         }
     }
 
@@ -83,19 +96,45 @@ final class NavegacionModel {
     }
 
     /// Qué mostrar según el zoom: con el mapa lejos solo aeropuertos grandes; de cerca, todo.
+    /// Cada grupo tiene su propio umbral de importancia y su propio tope, así los miles de
+    /// pistas chicas no tapan a los aeropuertos que importan.
     struct Filtro: Equatable {
-        var tipos: Set<NavPoint.Kind>
-        var rangoMinimo: Int
+        struct Grupo: Equatable {
+            var tipos: Set<NavPoint.Kind>
+            var rangoMinimo: Int
+            var limite: Int
+        }
+
+        var grupos: [Grupo]
         var aerovias: Bool?  // nil: no mostrar, true: solo altas, false: todas
-        var limite: Int
 
         static func para(span: Double) -> Filtro {
             switch span {
-            case 25...: return Filtro(tipos: [.airport], rangoMinimo: 2_800, aerovias: nil, limite: 250)
-            case 10..<25: return Filtro(tipos: [.airport, .vor], rangoMinimo: 1_800, aerovias: true, limite: 400)
-            case 4..<10: return Filtro(tipos: [.airport, .vor, .ndb, .fix], rangoMinimo: 10, aerovias: false, limite: 600)
-            case 1.2..<4: return Filtro(tipos: [.airport, .vor, .ndb, .dme, .fix], rangoMinimo: 1, aerovias: false, limite: 700)
-            default: return Filtro(tipos: Set(NavPoint.Kind.allCases), rangoMinimo: 0, aerovias: false, limite: 800)
+            case 25...:
+                return Filtro(grupos: [Grupo(tipos: [.airport], rangoMinimo: 3_000, limite: 200)], aerovias: nil)
+            case 10..<25:
+                return Filtro(grupos: [
+                    Grupo(tipos: [.airport], rangoMinimo: 2_400, limite: 220),
+                    Grupo(tipos: [.vor], rangoMinimo: 100, limite: 120),
+                ], aerovias: true)
+            case 4..<10:
+                return Filtro(grupos: [
+                    Grupo(tipos: [.airport], rangoMinimo: 1_500, limite: 250),
+                    Grupo(tipos: [.vor, .ndb], rangoMinimo: 25, limite: 150),
+                    Grupo(tipos: [.fix], rangoMinimo: 10, limite: 200),
+                ], aerovias: false)
+            case 1.2..<4:
+                return Filtro(grupos: [
+                    Grupo(tipos: [.airport], rangoMinimo: 600, limite: 250),
+                    Grupo(tipos: [.vor, .ndb, .dme], rangoMinimo: 0, limite: 150),
+                    Grupo(tipos: [.fix], rangoMinimo: 10, limite: 300),
+                ], aerovias: false)
+            default:
+                return Filtro(grupos: [
+                    Grupo(tipos: [.airport], rangoMinimo: 0, limite: 250),
+                    Grupo(tipos: [.vor, .ndb, .dme], rangoMinimo: 0, limite: 150),
+                    Grupo(tipos: [.fix, .terminalFix], rangoMinimo: 0, limite: 400),
+                ], aerovias: false)
             }
         }
     }
@@ -116,7 +155,12 @@ final class NavegacionModel {
                 longitudeDelta: region.span.longitudeDelta * 1.3
             )
             let resultado = await Task.detached(priority: .userInitiated) { () -> ([NavPoint], [AirwayLine]) in
-                let puntos = (try? indice.points(in: caja, kinds: filtro.tipos, minRank: filtro.rangoMinimo, limit: filtro.limite)) ?? []
+                var puntos: [NavPoint] = []
+                for grupo in filtro.grupos {
+                    puntos += (try? indice.points(in: caja, kinds: grupo.tipos, minRank: grupo.rangoMinimo, limit: grupo.limite)) ?? []
+                }
+                // Los aeropuertos al final, para que se dibujen encima de los puntos.
+                puntos.reverse()
                 var lineas: [AirwayLine] = []
                 if let soloAltas = filtro.aerovias {
                     lineas = (try? indice.airways(in: caja, high: soloAltas ? true : nil, limit: 900)) ?? []
