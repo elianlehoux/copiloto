@@ -23,7 +23,40 @@ Uso:
       Arma rutas por aerovías sin IA y el plan de la primera: nivel, perfil, combustible y pesos.
   xpcheck xplane [--puerto 8086]
       Se conecta a X-Plane abierto y muestra la versión y la posición del avión.
+  xpcheck clima <OACI> [<OACI>…] [--en-horas 1.5]
+      METAR y pronóstico (TAF) de aviationweather.gov para dentro de N horas.
 """
+
+func runWeather(_ args: [String]) async -> Int32 {
+    var icaos: [String] = []
+    var i = 0
+    while i < args.count {
+        if args[i].hasPrefix("--") { i += 2; continue }
+        icaos.append(args[i].uppercased())
+        i += 1
+    }
+    guard !icaos.isEmpty else { print(usage); return 2 }
+    let hours = option("--en-horas", in: args).flatMap(Double.init) ?? 1
+    let at = Date().addingTimeInterval(hours * 3_600)
+    let client = WeatherClient()
+    do {
+        let metars = try await client.metars(for: icaos)
+        let tafs = try await client.tafs(for: icaos)
+        for icao in icaos {
+            print("\n\(icao)")
+            if let m = metars[icao] { print("  Ahora: \(m.summary) [\(m.flightCategory ?? "?")]") } else { print("  Sin METAR") }
+            guard let t = tafs[icao] else { print("  Sin TAF"); continue }
+            let c = t.conditions(at: at)
+            print("  En \(hours) h: \(c.main?.summary ?? "fuera del pronóstico") [\(t.worstCategory(at: at)?.code ?? "?")]")
+            for p in c.possible { print("  Puede haber\(p.probability.map { " (\($0) %)" } ?? ""): \(p.summary) [\(p.category.code)]") }
+            print("  \(t.raw)")
+        }
+        return 0
+    } catch {
+        print("✗ \(error)")
+        return 1
+    }
+}
 
 func option(_ name: String, in args: [String]) -> String? {
     guard let index = args.firstIndex(of: name), index + 1 < args.count else { return nil }
@@ -330,6 +363,7 @@ case "xplane": status = await runXPlane(Array(arguments.dropFirst()))
 case "aeropuertos": status = runAirports(Array(arguments.dropFirst()))
 case "indice": status = runIndex(Array(arguments.dropFirst()))
 case "ruta": status = await runRoute(Array(arguments.dropFirst()))
+case "clima": status = await runWeather(Array(arguments.dropFirst()))
 default:
     print(usage)
     status = 2
