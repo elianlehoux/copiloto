@@ -47,7 +47,7 @@ struct CabinaView: View {
                 .frame(maxWidth: .infinity, alignment: .topTrailing)
                 .padding(.trailing, 44)
             if let avance = enVivo.avance(en: ruta.rutaElegida), let p = enVivo.posicion {
-                AvanceView(avance: avance, posicion: p)
+                AvanceView(avance: avance, posicion: p, plan: ruta.plan)
                     .padding(.top, 60)
                     .frame(maxWidth: .infinity, alignment: .top)
             }
@@ -162,12 +162,27 @@ private struct EstadoXPlane: View {
 private struct AvanceView: View {
     let avance: RouteProgress
     let posicion: AircraftPosition
+    let plan: FlightPlanResult?
+
+    private static func altura(_ ft: Double) -> String {
+        ft >= 18_000 ? "FL\(Int((ft / 100).rounded()))" : "\(Int((ft / 100).rounded()) * 100) ft"
+    }
 
     var body: some View {
         HStack(spacing: 14) {
             dato("Próximo", "\(avance.next.ident) · \(Int(avance.distanceToNextNm.rounded())) NM")
             dato("Faltan", "\(Int(avance.remainingNm.rounded())) NM")
-            dato("Altura", posicion.altitudeFt >= 18_000 ? "FL\(Int((posicion.altitudeFt / 100).rounded()))" : "\(Int((posicion.altitudeFt / 100).rounded()) * 100) ft")
+            dato("Altura", Self.altura(posicion.altitudeFt))
+            if let plan {
+                let previsto = plan.plannedAltitudeFt(atNm: plan.distanceNm - avance.remainingNm)
+                let diferencia = posicion.altitudeFt - previsto
+                if abs(diferencia) >= 2_000 {
+                    dato("Según el perfil", "\(Self.altura(previsto)) · \(FlightPlanCalculator.thousands(Int(abs(diferencia) / 100) * 100)) ft \(diferencia > 0 ? "alto" : "bajo")")
+                        .foregroundStyle(.orange)
+                } else {
+                    dato("Según el perfil", Self.altura(previsto))
+                }
+            }
             dato("Velocidad", "\(Int(posicion.groundSpeedKt.rounded())) kt")
             if abs(avance.crossTrackNm) >= 1 {
                 dato("Fuera de ruta", String(format: "%.0f NM a la %@", abs(avance.crossTrackNm), avance.crossTrackNm > 0 ? "derecha" : "izquierda"))

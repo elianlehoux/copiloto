@@ -131,6 +131,19 @@ public struct FlightPlanResult: Sendable {
     public var warnings: [String]
 
     public var cruiseFL: Int { geometry.cruiseFt / 100 }
+    /// Altura que pide el perfil a esa distancia de la salida (interpolada entre puntos).
+    public func plannedAltitudeFt(atNm d: Double) -> Double {
+        guard let first = profile.first, let last = profile.last else { return 0 }
+        if d <= first.distanceNm { return Double(first.altitudeFt) }
+        if d >= last.distanceNm { return Double(last.altitudeFt) }
+        for (a, b) in zip(profile, profile.dropFirst()) where d >= a.distanceNm && d <= b.distanceNm {
+            let span = b.distanceNm - a.distanceNm
+            let t = span > 0 ? (d - a.distanceNm) / span : 0
+            return Double(a.altitudeFt) + t * Double(b.altitudeFt - a.altitudeFt)
+        }
+        return Double(last.altitudeFt)
+    }
+
     /// Dónde termina el ascenso, en NM desde la salida (según el perfil, con restricciones).
     public var topOfClimbNm: Double { profile.first { $0.kind == .topOfClimb }?.distanceNm ?? geometry.climbNm }
     /// Dónde empieza el descenso, en NM antes del destino.

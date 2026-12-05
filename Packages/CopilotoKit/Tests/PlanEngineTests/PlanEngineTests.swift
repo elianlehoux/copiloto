@@ -281,6 +281,16 @@ struct ProfileRestrictionTests {
         #expect(p.warnings.contains { $0.contains("AAAAA") && $0.contains("más pendiente") })
     }
 
+    @Test func alturaDelPerfilEnUnPunto() {
+        let p = plan(rutaNoroeste)
+        #expect(p.plannedAltitudeFt(atNm: 0) == 18)
+        #expect(p.plannedAltitudeFt(atNm: p.distanceNm) == 1_604)
+        #expect(abs(p.plannedAltitudeFt(atNm: p.distanceNm / 2) - Double(p.geometry.cruiseFt)) < 1)
+        // A mitad del ascenso, más o menos la mitad de la altura.
+        let mitad = p.plannedAltitudeFt(atNm: p.topOfClimbNm / 2)
+        #expect(mitad > 14_000 && mitad < 20_000)
+    }
+
     @Test func sinRestriccionesNoCambia() {
         let p = plan(rutaNoroeste)
         #expect(abs(p.topOfClimbNm - p.geometry.climbNm) < 2)
