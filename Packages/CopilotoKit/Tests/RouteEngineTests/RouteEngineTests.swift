@@ -115,3 +115,36 @@ struct RouteEngineTests {
         #expect(RoutePlanner.serves(any, runway: "31"))
     }
 }
+
+@Suite("Archivo .fms")
+struct FMSFileTests {
+    @Test func exportaYReleeIgual() throws {
+        let (planner, graph) = try makePlanner()
+        let route = try #require(try planner.routes(RouteRequest(origin: "XORI", destination: "XDES", alternatives: 1)).first)
+        let file = FMSFile.make(route: route, cycle: "2401", departureRunway: "13", arrivalRunway: "36", approach: "I36",
+                                originElevationFt: 50, destinationElevationFt: 1_600) { wp in
+            wp.ident == "VVV" ? 3 : 11
+        }
+        _ = graph
+        let text = file.text
+        #expect(text.hasPrefix("I\n1100 Version\nCYCLE 2401\nADEP XORI\nDEPRWY RW13\nSID ORI1A\nADES XDES\nDESRWY RW36\nSTAR DES1A\nAPP I36\nNUMENR 6\n"))
+        #expect(text.contains("1 XORI ADEP 50.000000 -34.000000 -58.000000\n"))
+        #expect(text.contains("11 AAAAA DRCT 0.000000"))
+        #expect(text.contains("11 BBBBB UA1 0.000000"))
+        #expect(text.contains("11 DDDDD UA1 0.000000"))
+        #expect(text.hasSuffix("1 XDES ADES 1600.000000 -31.000000 -64.000000\n"))
+        #expect(file.name == "XORIXDES")
+        // Releído da lo mismo.
+        let again = try FMSFile.parse(text)
+        #expect(again == file)
+    }
+
+    @Test func sinPistaNoPoneProcedimientos() {
+        let file = FMSFile(cycle: "2401", departure: "XORI", sid: "ORI1A", destination: "XDES", star: "DES1A", approach: "I36",
+                           waypoints: [])
+        #expect(!file.text.contains("SID"))
+        #expect(!file.text.contains("STAR"))
+        #expect(!file.text.contains("APP"))
+        #expect(throws: FMSFile.ParseError.notFMS) { try FMSFile.parse("hola") }
+    }
+}

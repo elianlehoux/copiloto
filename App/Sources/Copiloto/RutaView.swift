@@ -1,3 +1,4 @@
+import AppKit
 import NavData
 import PlanEngine
 import RouteEngine
@@ -28,6 +29,7 @@ struct RutaView: View {
                     TarjetaClima()
                     if let plan = ruta.plan {
                         TarjetaPlan(plan: plan, llegada: ruta.llegada)
+                        TarjetaCargar(avion: plan.aircraft)
                     }
                     if let elegida = ruta.rutaElegida {
                         ComoSeLee(opcion: elegida)
@@ -447,6 +449,69 @@ private struct TarjetaClima: View {
         case "MVFR": return .blue
         case "IFR": return .red
         default: return .purple
+        }
+    }
+}
+
+/// Guardar el plan para el FMC de X-Plane y explicar cómo cargarlo.
+private struct TarjetaCargar: View {
+    @Environment(RutaModel.self) private var ruta
+    @Environment(NavegacionModel.self) private var nav
+    @Environment(PruebasModel.self) private var pruebas
+    let avion: AircraftProfile
+
+    private var nombre: String { "\(ruta.origen)\(ruta.destino)" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Cargar en X-Plane", systemImage: "square.and.arrow.down.on.square")
+                .font(.headline)
+            Button {
+                ruta.guardarFMS(nav: nav, carpeta: pruebas.carpetaXPlane)
+            } label: {
+                Label("Guardar \(nombre).fms para el FMC", systemImage: "externaldrive.badge.plus")
+                    .frame(maxWidth: .infinity)
+            }
+            .controlSize(.large)
+            .help("Lo guarda en X-Plane 12/Output/FMS plans/, donde lo busca el FMC")
+            if let url = ruta.fmsGuardado {
+                Label("Guardado en Output/FMS plans/\(url.lastPathComponent)", systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.green)
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(pasos.enumerated()), id: \.offset) { i, paso in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("\(i + 1)").font(.caption.weight(.bold)).foregroundStyle(Color.accentColor)
+                            Text(paso).font(.callout).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                Button("Mostrar en Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                    .controlSize(.small)
+            }
+            if let error = ruta.fmsError {
+                Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+            }
+        }
+        .padding(12)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var pasos: [String] {
+        switch avion.category {
+        case .jet:
+            return [
+                "En el FMC apretá RTE.",
+                "En CO ROUTE escribí \(nombre) y apretá la tecla de al lado: se cargan salida, aerovías y llegada.",
+                "Apretá ACTIVATE y después EXEC (se ilumina).",
+                "En LEGS revisá que los puntos coincidan con el mapa de Copiloto.",
+            ]
+        case .piston:
+            return [
+                "En el G1000 apretá FPL.",
+                "Con MENU abrí la lista de planes y elegí \(nombre).",
+                "Revisá que los puntos coincidan con el mapa de Copiloto y activalo.",
+            ]
         }
     }
 }

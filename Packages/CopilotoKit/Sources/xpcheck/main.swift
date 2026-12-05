@@ -18,7 +18,7 @@ Uso:
       Lee radioayudas y aeropuertos (pistas, puestos, frecuencias).
   xpcheck indice <carpeta de X-Plane 12> [--salida archivo] [--forzar] [--buscar texto]
       Arma el índice de búsqueda y mapa, y mide qué tan rápido responde.
-  xpcheck ruta <carpeta de X-Plane 12> <origen> <destino> [--nivel 350] [--pista-salida 13] [--pista-llegada 18] [--alternativas 3] [--avion B738|A333|C172] [--carga kg] [--indice archivo]
+  xpcheck ruta <carpeta de X-Plane 12> <origen> <destino> [--nivel 350] [--pista-salida 13] [--pista-llegada 18] [--alternativas 3] [--avion B738|A333|C172] [--carga kg] [--fms archivo] [--indice archivo]
       Arma rutas por aerovías sin IA y el plan de la primera: nivel, perfil, combustible y pesos.
   xpcheck xplane [--puerto 8086]
       Se conecta a X-Plane abierto y muestra la versión y la posición del avión.
@@ -248,6 +248,26 @@ func runRoute(_ args: [String]) -> Int32 {
             let w = plan.weights
             print("  Pesos: sin combustible \(FlightPlanCalculator.kg(w.zeroFuelKg)), despegue \(FlightPlanCalculator.kg(w.takeoffKg)), aterrizaje \(FlightPlanCalculator.kg(w.landingKg))")
             for aviso in plan.warnings { print("  ⚠︎ \(aviso)") }
+            if let destino = option("--fms", in: args) {
+                let procs = try? CIFPParser.parse(Data(contentsOf: source.cifpFile(icao: best.destination.ident)), icao: best.destination.ident)
+                let pista = procs.flatMap { ProcedureChoice.arrivalRunway(in: $0, starRunways: best.star?.runways ?? []) }
+                let app = procs.flatMap { ProcedureChoice.bestApproach(in: $0, runway: pista) }
+                let file = FMSFile.make(route: best, cycle: index.info.cycle ?? "0000",
+                                        departureRunway: option("--pista-salida", in: args), arrivalRunway: pista,
+                                        approach: app?.ident, originElevationFt: o?.elevationFt ?? 0,
+                                        destinationElevationFt: d?.elevationFt ?? 0) { wp in
+                    switch (try? index.waypoint(ident: wp.ident, region: wp.region))?.kind {
+                    case .ndb: return 2
+                    case .vor, .dme: return 3
+                    default: return 11
+                    }
+                }
+                let url = URL(fileURLWithPath: (destino as NSString).expandingTildeInPath)
+                try file.text.write(to: url, atomically: true, encoding: .utf8)
+                let again = try FMSFile.parse(String(contentsOf: url, encoding: .utf8))
+                print("\n✓ .fms guardado en \(url.path) (\(file.waypoints.count) puntos, se relee \(again == file ? "igual" : "DISTINTO"))")
+                print(file.text)
+            }
         }
         print("\nPrueba de rutas: OK")
         return 0

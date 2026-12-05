@@ -47,6 +47,9 @@ final class RutaModel {
     private(set) var vientoLlegada: RunwayWind?
     private(set) var climaNoDisponible = false
     private let clima = WeatherClient()
+    /// Último .fms guardado para la ruta elegida, o el error al guardar.
+    private(set) var fmsGuardado: URL?
+    private(set) var fmsError: String?
 
     private(set) var estado: Estado = .inactivo
     private(set) var opciones: [RouteOption] = []
@@ -112,8 +115,45 @@ final class RutaModel {
     }
 
     func elegir(_ i: Int, nav: NavegacionModel) {
+        if i != elegida { fmsGuardado = nil; fmsError = nil }
         elegida = i
         if let r = rutaElegida { nav.camara = .region(Self.region(de: r)) }
+    }
+
+    /// Guarda la ruta elegida como .fms en `Output/FMS plans/` de X-Plane, para cargarla en el FMC.
+    func guardarFMS(nav: NavegacionModel, carpeta: URL?) {
+        fmsGuardado = nil
+        fmsError = nil
+        guard let r = rutaElegida, let indice = nav.indice, let carpeta else {
+            fmsError = "Falta la ruta o la carpeta de X-Plane."
+            return
+        }
+        let file = FMSFile.make(
+            route: r, cycle: indice.info.cycle ?? "0000",
+            departureRunway: pistaSalida ?? vientoSalida?.runway,
+            arrivalRunway: llegada.pista, approach: llegada.aproximacion?.ident,
+            originElevationFt: elevacionOrigen, destinationElevationFt: elevacionDestino
+        ) { wp in
+            switch (try? indice.waypoint(ident: wp.ident, region: wp.region))?.kind {
+            case .ndb: return 2
+            case .vor, .dme: return 3
+            default: return 11
+            }
+        }
+        do {
+            let folder = carpeta.appendingPathComponent("Output/FMS plans", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent(file.name + ".fms")
+            try file.text.write(to: url, atomically: true, encoding: .utf8)
+            // Comprobación: se relee y tiene que dar lo mismo.
+            guard try FMSFile.parse(String(contentsOf: url, encoding: .utf8)) == file else {
+                fmsError = "El archivo se guardó pero al releerlo no coincide."
+                return
+            }
+            fmsGuardado = url
+        } catch {
+            fmsError = "No pude guardar el plan: \(error.localizedDescription)"
+        }
     }
 
     func copiarRutaElegida() {
