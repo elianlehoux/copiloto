@@ -178,8 +178,19 @@ public enum FlightPlanCalculator {
         let distance = pathDistance(input.path)
         let course = input.path.count >= 2 ? Geo.initialCourse(input.path.first!.coordinate, input.path.last!.coordinate) : 0
         let e1 = input.originElevationFt, e2 = input.destinationElevationFt
-        let suggested = suggestCruise(distanceNm: distance, trueCourse: course, aircraft: ac,
+        var suggested = suggestCruise(distanceNm: distance, trueCourse: course, aircraft: ac,
                                       originElevationFt: e1, destinationElevationFt: e2, rules: input.rules)
+        // El nivel sugerido no queda por debajo de lo que piden los procedimientos ("FL240 o más")
+        // ni de la altura mínima segura del tramo de crucero, si el avión llega.
+        let first = geometry(distanceNm: distance, cruiseFt: suggested, aircraft: ac, originElevationFt: e1, destinationElevationFt: e2)
+        let terrain = input.minimumSafe
+            .filter { $0.distanceNm >= first.climbNm && $0.distanceNm <= distance - first.descentNm }
+            .map(\.minimumSafeFt).max() ?? 0
+        let procedures = input.path.compactMap { $0.restriction?.lowerFt }.max() ?? 0
+        if max(terrain, procedures) > suggested,
+           let higher = validLevels(trueCourse: course, rules: input.rules, upToFt: ac.ceilingFt).first(where: { $0 >= max(terrain, procedures) }) {
+            suggested = higher
+        }
         var warnings: [String] = []
         var requested = input.cruiseFt ?? suggested
         if requested > ac.ceilingFt {

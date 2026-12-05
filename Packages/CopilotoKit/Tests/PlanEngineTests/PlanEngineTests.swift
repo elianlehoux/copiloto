@@ -274,23 +274,35 @@ struct ProfileRestrictionTests {
         #expect(conLimites.profile.first?.altitudeFt == 18 && conLimites.profile.last?.altitudeFt == 1_604)
     }
 
-    @Test func avisaSiElCruceroQuedaDebajoDeLaMORA() {
+    @Test func laMORASubeElNivelSugeridoOAvisa() {
         let base = plan(rutaNoroeste)
         let mitad = base.distanceNm / 2
-        let alto = FlightPlanCalculator.calculate(FlightPlanInput(
-            aircraft: .boeing738, path: rutaNoroeste, originElevationFt: 18, destinationElevationFt: 1_604,
-            minimumSafe: [TerrainSample(distanceNm: 5, minimumSafeFt: 60_000), // en el ascenso: no cuenta
-                          TerrainSample(distanceNm: mitad, minimumSafeFt: base.geometry.cruiseFt + 1_500)]))
-        #expect(alto.warnings.contains { $0.contains("altura mínima segura") && $0.contains("\(Int(mitad)) NM") })
-        #expect(alto.minimumSafe.count == 2)
-        let bajo = FlightPlanCalculator.calculate(FlightPlanInput(
-            aircraft: .boeing738, path: rutaNoroeste, originElevationFt: 18, destinationElevationFt: 1_604,
-            minimumSafe: [TerrainSample(distanceNm: mitad, minimumSafeFt: 9_000)]))
-        #expect(!bajo.warnings.contains { $0.contains("altura mínima segura") })
-        let cessna = FlightPlanCalculator.calculate(FlightPlanInput(
-            aircraft: .cessna172, path: rutaNoroeste, originElevationFt: 18, destinationElevationFt: 1_604,
-            minimumSafe: [TerrainSample(distanceNm: mitad, minimumSafeFt: 25_200)]))
+        let mora = [TerrainSample(distanceNm: 5, minimumSafeFt: 60_000), // en el ascenso: no cuenta
+                    TerrainSample(distanceNm: mitad, minimumSafeFt: base.geometry.cruiseFt + 1_500)]
+        func con(_ ac: AircraftProfile = .boeing738, nivel: Int? = nil, mora m: [TerrainSample]) -> FlightPlanResult {
+            FlightPlanCalculator.calculate(FlightPlanInput(
+                aircraft: ac, path: rutaNoroeste, originElevationFt: 18, destinationElevationFt: 1_604,
+                cruiseFt: nivel, minimumSafe: m))
+        }
+        // Sin nivel elegido: sugiere uno por encima de la MORA y no hace falta avisar.
+        let sugerido = con(mora: mora)
+        #expect(sugerido.geometry.cruiseFt >= base.geometry.cruiseFt + 1_500)
+        #expect(!sugerido.warnings.contains { $0.contains("altura mínima segura") })
+        #expect(sugerido.minimumSafe.count == 2)
+        // Con el nivel elegido a mano, avisa.
+        let elegido = con(nivel: base.geometry.cruiseFt, mora: mora)
+        #expect(elegido.warnings.contains { $0.contains("altura mínima segura") && $0.contains("\(Int(mitad)) NM") })
+        #expect(!con(mora: [TerrainSample(distanceNm: mitad, minimumSafeFt: 9_000)]).warnings.contains { $0.contains("altura mínima segura") })
+        // Si el avión no llega tan alto, lo dice.
+        let cessna = con(.cessna172, mora: [TerrainSample(distanceNm: mitad, minimumSafeFt: 25_200)])
         #expect(cessna.warnings.contains { $0.contains("no llega tan alto") })
+    }
+
+    @Test func elNivelSugeridoRespetaElOMasDeLosProcedimientos() throws {
+        let base = plan(rutaNoroeste)
+        let pedido = base.geometry.cruiseFt + 3_000
+        let p = plan(ruta(["CCCCC": try #require(Restriction(altitude: .atOrAbove(.feet(pedido)), speedKt: nil))]))
+        #expect(p.suggestedCruiseFt >= pedido)
     }
 
     @Test func oMasAvisaSiNoLlega() throws {

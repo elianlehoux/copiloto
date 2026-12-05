@@ -112,7 +112,7 @@ private struct TramoPerfil: ChartContent {
     let punto: ProfilePoint
 
     var body: some ChartContent {
-        AreaMark(x: .value("Distancia", punto.distanceNm), y: .value("Altitud", punto.altitudeFt), series: .value("Serie", "plan"))
+        AreaMark(x: .value("Distancia", punto.distanceNm), y: .value("Altitud", punto.altitudeFt), series: .value("Serie", "plan"), stacking: .unstacked)
             .foregroundStyle(LinearGradient(colors: [Color.accentColor.opacity(0.35), Color.accentColor.opacity(0.04)],
                                             startPoint: .top, endPoint: .bottom))
             .interpolationMethod(.linear)
@@ -128,7 +128,7 @@ private struct TerrenoPerfil: ChartContent {
     let muestra: TerrainSample
 
     var body: some ChartContent {
-        AreaMark(x: .value("Distancia", muestra.distanceNm), y: .value("Altitud", muestra.minimumSafeFt), series: .value("Serie", "terreno"))
+        AreaMark(x: .value("Distancia", muestra.distanceNm), y: .value("Altitud", muestra.minimumSafeFt), series: .value("Serie", "terreno"), stacking: .unstacked)
             .foregroundStyle(Color.gray.opacity(0.22))
             .interpolationMethod(.stepEnd)
         LineMark(x: .value("Distancia", muestra.distanceNm), y: .value("Altitud", muestra.minimumSafeFt), series: .value("Serie", "terreno"))
