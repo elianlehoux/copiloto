@@ -8,6 +8,7 @@ import PlanEngine
 import RouteEngine
 import SwiftUI
 import Weather
+import XPlaneBridge
 
 /// Armado de rutas sin IA: origen, destino, nivel y pistas, y las alternativas que da el motor.
 @MainActor
@@ -54,6 +55,14 @@ final class RutaModel {
     /// Último .fms guardado para la ruta elegida, o el error al guardar.
     private(set) var fmsGuardado: URL?
     private(set) var fmsError: String?
+
+    enum EstadoVuelo: Equatable {
+        case inactivo
+        case iniciando(String)
+        case listo(String)
+        case error(String)
+    }
+    private(set) var vuelo: EstadoVuelo = .inactivo
 
     private(set) var estado: Estado = .inactivo
     private(set) var opciones: [RouteOption] = []
@@ -158,6 +167,80 @@ final class RutaModel {
             fmsGuardado = url
         } catch {
             fmsError = "No pude guardar el plan: \(error.localizedDescription)"
+        }
+    }
+
+    /// Arranca el vuelo en X-Plane (12.4+): el avión del plan, en un puesto del aeropuerto de salida,
+    /// con el combustible y la carga calculados. X-Plane tiene que estar abierto.
+    func volarEnXPlane(nav: NavegacionModel, carpeta: URL?, climaReal: Bool, motores: Bool) async {
+        guard let plan, let indice = nav.indice, let carpeta else {
+            vuelo = .error("Primero buscá una ruta.")
+            return
+        }
+        vuelo = .iniciando("Buscando X-Plane…")
+        do {
+            let caps = try await XPlaneWebAPI().capabilities()
+            guard caps.canStartFlights else {
+                vuelo = .error("Este X-Plane no deja iniciar vuelos desde otra app: hace falta la versión 12.4 o más nueva.")
+                return
+            }
+        } catch {
+            vuelo = .error("No encuentro X-Plane abierto. Abrilo, esperá a que cargue y tocá de nuevo.")
+            return
+        }
+        let avion = plan.aircraft
+        let acfURL = carpeta.appendingPathComponent(avion.xplanePath)
+        let texto = (try? String(contentsOf: acfURL, encoding: .utf8)) ?? (try? String(contentsOf: acfURL, encoding: .isoLatin1))
+        guard let acfText = texto else {
+            vuelo = .error("No encuentro el avión en \(avion.xplanePath).")
+            return
+        }
+        let acf = AircraftFile.parse(acfText)
+        let aeropuerto = try? indice.airport(origen)
+        let puesto = aeropuerto.flatMap { Self.puesto(en: $0, jet: avion.category == .jet) }
+        let pista = pistaSalida ?? vientoSalida?.runway ?? rutaElegida?.sid?.runways.first ?? aeropuerto?.runways.first?.ends.first?.ident
+        let inicio: FlightStart.Start
+        if let puesto {
+            inicio = .ramp(airport: origen, ramp: puesto)
+        } else if let pista {
+            inicio = .runway(airport: origen, runway: pista)
+        } else {
+            vuelo = .error("No encontré dónde poner el avión en \(origen).")
+            return
+        }
+        let start = FlightStart(
+            aircraftPath: avion.xplanePath, start: inicio,
+            payloadKg: acf.payloadPerStation(totalKg: plan.weights.payloadKg, airliner: avion.category == .jet),
+            fuelKg: acf.fuelPerTank(totalKg: plan.fuel.blockKg),
+            enginesRunning: motores,
+            weather: climaReal ? .real : .preset(Self.presetClima(metarOrigen))
+        )
+        let lugar = puesto.map { "puesto \($0)" } ?? "pista \(pista ?? "")"
+        vuelo = .iniciando("Cargando el \(avion.nombreCorto) en \(origen), \(lugar)… (tarda hasta 30 segundos)")
+        do {
+            try await XPlaneWebAPI(transport: URLSessionTransport(timeout: 60)).startFlight(start)
+            vuelo = .listo("Listo: \(avion.nombreCorto) en \(origen), \(lugar), con \(FlightPlanCalculator.kg(plan.fuel.blockKg)) de combustible.")
+        } catch {
+            vuelo = .error("X-Plane no pudo iniciar el vuelo: \(error)")
+        }
+    }
+
+    /// Un puesto con nombre: para jets, una puerta (gate) que acepte jets; para avionetas, un lugar de estacionamiento.
+    nonisolated static func puesto(en apt: Airport, jet: Bool) -> String? {
+        let conNombre = apt.ramps.filter { !$0.name.isEmpty }
+        if jet {
+            return (conNombre.first { $0.type == "gate" && $0.acceptsJets } ?? conNombre.first { $0.acceptsJets })?.name
+        }
+        let props: (Ramp) -> Bool = { $0.aircraftTypes.contains("props") || $0.aircraftTypes.contains("all") }
+        return (conNombre.first { $0.type == "tie_down" && props($0) } ?? conNombre.first(where: props) ?? conNombre.first)?.name
+    }
+
+    /// Clima de X-Plane parecido al METAR (sin lluvia: X-Plane 12.4.4 se cierra con lluvia en algunos aviones).
+    nonisolated static func presetClima(_ metar: Metar?) -> String {
+        switch metar?.flightCategory {
+        case "MVFR": return "vfr_broken"
+        case "IFR", "LIFR": return "marginal_vfr_overcast"
+        default: return metar?.cover == "CAVOK" || metar?.cover == "CLR" ? "vfr_few_clouds" : "vfr_scattered"
         }
     }
 

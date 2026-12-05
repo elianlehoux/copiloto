@@ -13,7 +13,8 @@ APP="$RAIZ/build/Copiloto.app"
 VERSION="0.1.0"
 
 echo "Compilando Copiloto (release)…"
-swift build --package-path "$RAIZ/App" -c release
+# A veces la primera compilación no ve archivos nuevos del paquete CopilotoKit: se reintenta una vez.
+swift build --package-path "$RAIZ/App" -c release || swift build --package-path "$RAIZ/App" -c release
 BINARIO="$(swift build --package-path "$RAIZ/App" -c release --show-bin-path)/Copiloto"
 
 echo "Armando ${APP}…"

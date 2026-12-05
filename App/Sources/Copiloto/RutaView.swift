@@ -465,6 +465,8 @@ private struct TarjetaCargar: View {
     @Environment(NavegacionModel.self) private var nav
     @Environment(PruebasModel.self) private var pruebas
     let avion: AircraftProfile
+    @AppStorage("motoresEncendidos") private var motores = true
+    @AppStorage("climaReal") private var climaReal = false
 
     private var nombre: String { "\(ruta.origen)\(ruta.destino)" }
 
@@ -497,6 +499,32 @@ private struct TarjetaCargar: View {
             }
             if let error = ruta.fmsError {
                 Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+            }
+
+            Divider()
+            Button {
+                Task { await ruta.volarEnXPlane(nav: nav, carpeta: pruebas.carpetaXPlane, climaReal: climaReal, motores: motores) }
+            } label: {
+                Label("Volar en X-Plane", systemImage: "airplane.departure")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled({ if case .iniciando = ruta.vuelo { return true } else { return false } }())
+            .help("Pone el avión en un puesto de \(ruta.origen) con el combustible y la carga del plan. X-Plane tiene que estar abierto.")
+            Toggle("Motores encendidos (más fácil para empezar)", isOn: $motores)
+                .font(.caption)
+            Toggle("Clima real de X-Plane", isOn: $climaReal)
+                .font(.caption)
+                .help("Con clima real, X-Plane 12.4.4 a veces se cierra cuando llueve. Sin clima real se usa uno parecido al METAR, sin lluvia.")
+            switch ruta.vuelo {
+            case .inactivo: EmptyView()
+            case .iniciando(let texto):
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text(texto).font(.caption).foregroundStyle(.secondary) }
+            case .listo(let texto):
+                Label(texto, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
+            case .error(let texto):
+                Label(texto, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
             }
         }
         .padding(12)

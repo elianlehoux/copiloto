@@ -158,6 +158,15 @@ public struct XPlaneWebAPI: Sendable {
         return Capabilities(apiVersions: body.api.versions, xplaneVersion: body.xplane?.version)
     }
 
+    // MARK: - Iniciar un vuelo
+
+    /// Carga el avión en el aeropuerto con el combustible y la carga del plan (X-Plane 12.4+).
+    /// X-Plane tarda entre 10 y 30 segundos en contestar: usá un transporte con tiempo de espera largo.
+    public func startFlight(_ start: FlightStart) async throws {
+        let response = try await request("POST", path: "/api/v3/flight", body: try start.body())
+        try check(response)
+    }
+
     // MARK: - Datarefs
 
     /// Busca los identificadores de varios datarefs por nombre. Los identificadores valen

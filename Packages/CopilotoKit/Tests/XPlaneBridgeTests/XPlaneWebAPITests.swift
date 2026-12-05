@@ -96,3 +96,84 @@ struct XPlaneWebAPITests {
         #expect(try decode(#"{"data":"aGVsbG8="}"#) == .data("aGVsbG8="))
     }
 }
+
+@Suite("Iniciar vuelo")
+struct FlightStartTests {
+    // Extracto inventado con el formato de un .acf (pesos en libras).
+    let acf = """
+    I
+    1200 Version
+    ACF
+    P acf/_m_empty 9.13E4
+    P acf/_m_fuel_max_tot 4.6063E4
+    P acf/_m_max 1.742E5
+    P acf/_tank_name/0 Left
+    P acf/_tank_name/1 Center
+    P acf/_tank_name/2 Right
+    P acf/_tank_name/3 Sump
+    P acf/_tank_rat/0 0.187000006
+    P acf/_tank_rat/1 0.625999987
+    P acf/_tank_rat/2 0.187000006
+    P acf/_tank_rat/3 0.000000000
+    P acf/_fixed_name/0 Pax fore
+    P acf/_fixed_name/1 Pax mid
+    P acf/_fixed_name/2 Pax aft
+    P acf/_fixed_name/3 Cargo fore
+    P acf/_fixed_name/4 Cargo aft
+    P acf/_fixed_name/5
+    """
+
+    @Test func leeTanquesYEstaciones() {
+        let a = AircraftFile.parse(acf)
+        #expect(abs(a.emptyKg - 41_413) < 1)
+        #expect(abs(a.maxFuelKg - 20_894) < 1)
+        #expect(a.tanks.map(\.name) == ["Left", "Center", "Right"])
+        #expect(abs(a.tanks[0].capacityKg - 3_907) < 2)
+        #expect(a.payloadStations == ["Pax fore", "Pax mid", "Pax aft", "Cargo fore", "Cargo aft"])
+    }
+
+    @Test func combustiblePrimeroEnLasAlas() {
+        let a = AircraftFile.parse(acf)
+        let poco = a.fuelPerTank(totalKg: 5_000)
+        #expect(abs(poco[0] - 2_500) < 0.1 && abs(poco[2] - 2_500) < 0.1 && poco[1] == 0)
+        let mucho = a.fuelPerTank(totalKg: 10_000)
+        #expect(abs(mucho[0] - a.tanks[0].capacityKg) < 0.1)
+        #expect(abs(mucho[1] - (10_000 - 2 * a.tanks[0].capacityKg)) < 0.1)
+        #expect(mucho.count == 9)
+        // No pasa del máximo.
+        #expect(abs(a.fuelPerTank(totalKg: 99_999).reduce(0, +) - a.maxFuelKg) < 1)
+    }
+
+    @Test func cargaRepartida() {
+        let a = AircraftFile.parse(acf)
+        let p = a.payloadPerStation(totalKg: 10_000, airliner: true)
+        #expect(abs(p[0] - 8_000.0 / 3) < 0.1 && abs(p[3] - 1_000) < 0.1)
+        #expect(abs(p.reduce(0, +) - 10_000) < 0.1)
+        let chica = AircraftFile(emptyKg: 767, maxFuelKg: 145, maxWeightKg: 1_111, tanks: [],
+                                 payloadStations: ["Pilot", "Copilot", "Left Rear Pax", "Right Rear Pax", "Baggage"])
+        let c = chica.payloadPerStation(totalKg: 190, airliner: false)
+        #expect(c[0] == 85 && c[1] == 85 && c[2] == 20 && c[4] == 0)
+    }
+
+    @Test func cuerpoJSON() throws {
+        let start = FlightStart(aircraftPath: "Aircraft/Laminar Research/Boeing 737-800/b738.acf",
+                                start: .ramp(airport: "XORI", ramp: "1A"), payloadKg: [100.04, 200], fuelKg: [2_500, 0, 2_500],
+                                weather: .preset("vfr_few_clouds"))
+        let json = String(decoding: try start.body(), as: UTF8.self)
+        #expect(json.hasPrefix("{\"data\":{"))
+        #expect(json.contains("\"ramp_start\":{\"airport_id\":\"XORI\",\"ramp\":\"1A\"}") || json.contains("\"ramp_start\":{\"ramp\":\"1A\",\"airport_id\":\"XORI\"}"))
+        #expect(json.contains("\"payload_weight_in_kilograms\":[100,200]"))
+        #expect(json.contains("\"engine_status\":{\"all_engines\":{\"running\":false}}"))
+        #expect(json.contains("\"definition\":\"vfr_few_clouds\""))
+        #expect(json.contains("\"use_system_time\":true"))
+        #expect(!json.contains("runway_start"))
+    }
+
+    @Test func enviaAlPuntoV3() async throws {
+        let fake = FakeTransport()
+        fake.on("/api/v3/flight", json: #"{"error_code":"success"}"#)
+        let api = XPlaneWebAPI(transport: fake)
+        try await api.startFlight(FlightStart(aircraftPath: "a.acf", start: .runway(airport: "XORI", runway: "13"), payloadKg: [], fuelKg: [100]))
+        #expect(fake.requested.last == "/api/v3/flight")
+    }
+}
