@@ -11,8 +11,10 @@ Estado al 5 de diciembre de 2026, mediodía. Todo funciona sin IA. Probado con X
 | Próximo punto, lo que falta, desvío lateral, alto/bajo respecto del perfil | `RouteEngine/RouteProgress.swift` | ✅ |
 | Guía de cabina paso a paso con los valores del plan (737, A330, Cessna) | `PlanEngine/CockpitGuide.swift`, `ReferenceSpeeds.swift` | ✅ pasos del FMC del 737 probados en el simulador: CO ROUTE LIST, ACT FPLN sin EXEC, DEP ARR con <ACT>, TRANS ALT y CRZ ALT |
 | Altitud de transición desde los CIFP (3.000 ft en Argentina) | `NavData/Procedures.swift` | ✅ |
+| Ruta a mano en el FMC, tecla por tecla (opción secundaria de la guía) | `CockpitGuide.manualRoute` | ✅ probada en el 737: SABE→SACO 427 NM sin discontinuidades |
+| Transición de la aproximación en el .fms (APPTRANS), la que empalma con la llegada | `ProcedureChoice.approachTransition` | ✅ IRETI.RNV05 en SACO, igual que a mano |
 
-107 pruebas automáticas.
+110 pruebas automáticas.
 
 ## Probar sin abrir X-Plane
 
@@ -29,6 +31,8 @@ Así se probó la guía: `ls_1l` carga el plan, `legs`/`next` recorren los punto
 - El plan aparece en CO ROUTE LIST con el nombre cortado («SABESACO.F»). Al elegirlo queda activo (ACT FPLN) sin EXEC.
 - La SID, la transición, la STAR y la aproximación entran con el plan (en DEP ARR dicen <ACT>).
 - "360" en CRZ ALT queda FL360. Con TRANS ALT 3000 el límite de velocidad se ve 250/FL100.
+- A mano: ORIGIN y DEST en RTE; la pista de salida no se escribe en ORIG RWY (NO ENTRY ALLOWED), se elige en DEP ARR. Aerovías en RTE página 2 (VIA/TO). En ARR conviene elegir primero la aproximación: la lista de llegadas se achica. CLR borra de a una letra; apretado un rato borra todo.
+- El FMC muestra las aproximaciones como RNV05, ILS19-X, VDM23-Y, LOC19-Y (en los CIFP: R05, I19-X…).
 - La app decía «al releerlo no coincide» al guardar el .fms: comparaba coordenadas con más de 6 decimales. Ahora compara el texto.
 
 ## Falta
