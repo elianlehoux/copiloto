@@ -14,7 +14,11 @@ VERSION="0.1.0"
 
 echo "Compilando Copiloto (release)…"
 # A veces la primera compilación no ve archivos nuevos del paquete CopilotoKit: se reintenta una vez.
-swift build --package-path "$RAIZ/App" -c release || swift build --package-path "$RAIZ/App" -c release
+# Con archivos nuevos en el paquete, la compilación incremental a veces falla la primera vez: hasta 3 intentos.
+for intento in 1 2 3; do
+  if swift build --package-path "$RAIZ/App" -c release; then break; fi
+  if [ "$intento" = 3 ]; then exit 1; fi
+done
 BINARIO="$(swift build --package-path "$RAIZ/App" -c release --show-bin-path)/Copiloto"
 
 echo "Armando ${APP}…"

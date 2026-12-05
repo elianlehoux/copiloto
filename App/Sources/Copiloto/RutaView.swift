@@ -23,7 +23,7 @@ struct RutaView: View {
             .id("\(ruta.rutaElegida?.id ?? "")|\(plan.aircraft.id)")
     }
 
-    /// Para capturas de prueba sin tocar la pantalla: COPILOTO_VER=procedimientos|cargar|guia baja hasta esa tarjeta.
+    /// Para capturas de prueba sin tocar la pantalla: COPILOTO_VER=clima|procedimientos|cargar|guia baja hasta esa tarjeta.
     private static let verAlAbrir = ProcessInfo.processInfo.environment["COPILOTO_VER"]
 
     var body: some View {
@@ -51,7 +51,7 @@ struct RutaView: View {
                         TarjetaRuta(opcion: opcion, numero: i + 1, elegida: i == ruta.elegida, distanciaBase: base)
                             .onTapGesture { ruta.elegir(i, nav: nav) }
                     }
-                    TarjetaClima()
+                    TarjetaClima().id("clima")
                     if let plan = ruta.plan {
                         TarjetaPlan(plan: plan, llegada: ruta.llegada)
                         if let elegida = ruta.rutaElegida, !elegida.departurePoints.isEmpty || !elegida.arrivalPoints.isEmpty {
