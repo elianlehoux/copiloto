@@ -2,6 +2,7 @@ import NavData
 import PlanEngine
 import RouteEngine
 import SwiftUI
+import Weather
 
 /// Panel para armar la ruta: desde, hasta, nivel y pistas; abajo, las alternativas para elegir.
 struct RutaView: View {
@@ -24,6 +25,7 @@ struct RutaView: View {
                         TarjetaRuta(opcion: opcion, numero: i + 1, elegida: i == ruta.elegida, distanciaBase: base)
                             .onTapGesture { ruta.elegir(i, nav: nav) }
                     }
+                    TarjetaClima()
                     if let plan = ruta.plan {
                         TarjetaPlan(plan: plan, llegada: ruta.llegada)
                     }
@@ -367,6 +369,84 @@ extension AircraftProfile {
         case "A333": return "A330"
         case "C172": return "Cessna 172"
         default: return name
+        }
+    }
+}
+
+/// METAR de salida y llegada, y por qué se eligió cada pista.
+private struct TarjetaClima: View {
+    @Environment(RutaModel.self) private var ruta
+    @State private var verCrudo = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Clima y pistas", systemImage: "cloud.sun")
+                    .font(.headline)
+                Spacer()
+                Toggle("METAR", isOn: $verCrudo)
+                    .toggleStyle(.button)
+                    .controlSize(.small)
+                    .help("Ver el METAR tal cual lo publica la estación")
+            }
+            if ruta.climaNoDisponible {
+                Text("No pude traer el clima (¿sin internet?). Las pistas se eligen por los procedimientos.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            aeropuerto(titulo: "Salida", icao: ruta.origen, metar: ruta.metarOrigen,
+                       pista: ruta.pistaSalida, viento: ruta.vientoSalida,
+                       sinViento: ruta.rutaElegida?.sid.map { "cualquiera de \($0.runways.joined(separator: "/"))" })
+            aeropuerto(titulo: "Llegada", icao: ruta.destino, metar: ruta.metarDestino,
+                       pista: ruta.pistaLlegada, viento: ruta.vientoLlegada,
+                       sinViento: ruta.llegada.pista.map { "la \($0), la que tiene mejor aproximación" })
+        }
+        .padding(12)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder
+    private func aeropuerto(titulo: String, icao: String, metar: Metar?, pista: String?, viento: RunwayWind?, sinViento: String?) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text(titulo).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text(icao).font(.caption.monospaced().weight(.bold))
+                if let cat = metar?.flightCategory {
+                    Text(cat)
+                        .font(.caption2.weight(.bold))
+                        .padding(.horizontal, 4)
+                        .background(Self.color(cat).opacity(0.2), in: Capsule())
+                        .foregroundStyle(Self.color(cat))
+                }
+            }
+            if let metar {
+                Text(metar.summary).font(.callout)
+                if verCrudo {
+                    Text(metar.raw)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Group {
+                if let pista {
+                    Text("Pista \(pista), elegida por vos.")
+                } else if let viento {
+                    Text("Pista \(viento.runway): \(viento.text). Se despega y aterriza contra el viento.")
+                } else if let sinViento {
+                    Text("Viento flojo: \(sinViento).")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    static func color(_ categoria: String) -> Color {
+        switch categoria {
+        case "VFR": return .green
+        case "MVFR": return .blue
+        case "IFR": return .red
+        default: return .purple
         }
     }
 }

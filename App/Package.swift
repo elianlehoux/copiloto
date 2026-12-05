@@ -20,6 +20,7 @@ let package = Package(
                 .product(name: "NavIndex", package: "CopilotoKit"),
                 .product(name: "RouteEngine", package: "CopilotoKit"),
                 .product(name: "PlanEngine", package: "CopilotoKit"),
+                .product(name: "Weather", package: "CopilotoKit"),
                 .product(name: "XPlaneBridge", package: "CopilotoKit"),
             ]
         ),

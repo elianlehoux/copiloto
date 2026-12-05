@@ -91,11 +91,14 @@ struct MapaView: View {
     }
 
     private var puntosVisibles: [NavPoint] {
-        nav.puntos.filter { p in
+        // Con una ruta en pantalla y el mapa lejos, los puntos sueltos tapan la ruta: se esconden.
+        let span = max(nav.regionVisible.span.latitudeDelta, nav.regionVisible.span.longitudeDelta)
+        let despejar = capas.ruta && ruta.rutaElegida != nil && span >= 2
+        return nav.puntos.filter { p in
             switch p.kind {
             case .airport: return capas.aeropuertos
             case .vor, .ndb, .dme: return capas.radioayudas
-            case .fix, .terminalFix: return capas.puntos
+            case .fix, .terminalFix: return capas.puntos && !despejar
             }
         }
     }

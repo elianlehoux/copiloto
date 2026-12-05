@@ -154,3 +154,43 @@ struct PlanEngineTests {
         #expect(FlightPlanCalculator.thousands(1_234_567) == "1.234.567")
     }
 }
+
+@Suite("Pista por viento")
+struct RunwayWindTests {
+    // Pista 18/36 exactamente norte-sur y una 09/27 corta.
+    let pistas = [
+        Runway(widthM: 45, surface: 1, ends: [
+            RunwayEnd(ident: "18", coordinate: Coordinate(latitude: -31.0, longitude: -64.0)),
+            RunwayEnd(ident: "36", coordinate: Coordinate(latitude: -31.03, longitude: -64.0)),
+        ]),
+        Runway(widthM: 30, surface: 1, ends: [
+            RunwayEnd(ident: "09", coordinate: Coordinate(latitude: -31.01, longitude: -64.01)),
+            RunwayEnd(ident: "27", coordinate: Coordinate(latitude: -31.01, longitude: -64.0)),
+        ]),
+    ]
+
+    @Test func componentes() {
+        let c = RunwaySelector.components(runways: pistas, windDirection: 360, windSpeedKt: 10)
+        let r36 = c.first { $0.runway == "36" }!
+        let r18 = c.first { $0.runway == "18" }!
+        #expect(abs(r36.headingTrue - 0) < 0.5 || abs(r36.headingTrue - 360) < 0.5)
+        #expect(abs(r36.headwindKt - 10) < 0.1 && r36.crosswindKt < 0.2)
+        #expect(abs(r18.headwindKt + 10) < 0.1)
+        #expect(r18.text == "10 kt de cola")
+        let r09 = c.first { $0.runway == "09" }!
+        #expect(abs(r09.crosswindKt - 10) < 0.2)
+    }
+
+    @Test func eligeDeFrente() {
+        #expect(RunwaySelector.best(runways: pistas, windDirection: 10, windSpeedKt: 9, maxCrosswindKt: 33)?.runway == "36")
+        #expect(RunwaySelector.best(runways: pistas, windDirection: 190, windSpeedKt: 12, maxCrosswindKt: 33)?.runway == "18")
+        // Viento del este: la 09 lo tiene de frente, pero es corta para un 737.
+        #expect(RunwaySelector.best(runways: pistas, windDirection: 90, windSpeedKt: 15, maxCrosswindKt: 33)?.runway == "09")
+        #expect(RunwaySelector.best(runways: pistas, windDirection: 90, windSpeedKt: 15, maxCrosswindKt: 33, minLengthM: 1_800)?.runway != "09")
+        // Calma o variable: decide el procedimiento.
+        #expect(RunwaySelector.best(runways: pistas, windDirection: nil, windSpeedKt: 3, maxCrosswindKt: 33) == nil)
+        #expect(RunwaySelector.best(runways: pistas, windDirection: 10, windSpeedKt: 2, maxCrosswindKt: 33) == nil)
+        // Solo entre las que tienen procedimiento.
+        #expect(RunwaySelector.best(runways: pistas, windDirection: 10, windSpeedKt: 9, maxCrosswindKt: 33, among: ["18"])?.runway == "18")
+    }
+}

@@ -11,6 +11,7 @@ let package = Package(
         .library(name: "NavIndex", targets: ["NavIndex"]),
         .library(name: "RouteEngine", targets: ["RouteEngine"]),
         .library(name: "PlanEngine", targets: ["PlanEngine"]),
+        .library(name: "Weather", targets: ["Weather"]),
         .library(name: "XPlaneBridge", targets: ["XPlaneBridge"]),
         .executable(name: "xpcheck", targets: ["xpcheck"]),
     ],
@@ -35,10 +36,12 @@ let package = Package(
         .target(name: "RouteEngine", dependencies: ["NavData", "NavIndex"]),
         // El plan completo: aviones, nivel de crucero, perfil vertical, combustible, pesos y alternativo.
         .target(name: "PlanEngine", dependencies: ["NavData", "NavIndex", "RouteEngine"]),
+        // Clima: METAR de aviationweather.gov (gratis), con caché.
+        .target(name: "Weather"),
         // Habla con X-Plane por su Web API local (puerto 8086).
         .target(name: "XPlaneBridge"),
         // Herramienta de línea de comandos para probar todo desde la Terminal.
-        .executableTarget(name: "xpcheck", dependencies: ["NavData", "NavIndex", "RouteEngine", "PlanEngine", "XPlaneBridge"]),
+        .executableTarget(name: "xpcheck", dependencies: ["NavData", "NavIndex", "RouteEngine", "PlanEngine", "Weather", "XPlaneBridge"]),
         .testTarget(
             name: "NavDataTests",
             dependencies: ["NavData"],
@@ -55,6 +58,7 @@ let package = Package(
             resources: [.copy("Fixtures")]
         ),
         .testTarget(name: "PlanEngineTests", dependencies: ["PlanEngine", "RouteEngine", "NavData"]),
+        .testTarget(name: "WeatherTests", dependencies: ["Weather"]),
         .testTarget(name: "XPlaneBridgeTests", dependencies: ["XPlaneBridge"]),
     ]
 )

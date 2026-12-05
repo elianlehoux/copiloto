@@ -7,6 +7,7 @@ import Observation
 import PlanEngine
 import RouteEngine
 import SwiftUI
+import Weather
 
 /// Armado de rutas sin IA: origen, destino, nivel y pistas, y las alternativas que da el motor.
 @MainActor
@@ -39,6 +40,13 @@ final class RutaModel {
     private(set) var elevacionDestino = 0
     private(set) var alternativo: AlternateAirport?
     private(set) var procedimientosDestino: AirportProcedures?
+    private(set) var metarOrigen: Metar?
+    private(set) var metarDestino: Metar?
+    /// Pistas elegidas por viento (si había viento como para elegir).
+    private(set) var vientoSalida: RunwayWind?
+    private(set) var vientoLlegada: RunwayWind?
+    private(set) var climaNoDisponible = false
+    private let clima = WeatherClient()
 
     private(set) var estado: Estado = .inactivo
     private(set) var opciones: [RouteOption] = []
@@ -73,7 +81,8 @@ final class RutaModel {
     /// Pista de llegada y aproximación para la ruta elegida.
     var llegada: (pista: String?, aproximacion: Procedure?) {
         guard let procs = procedimientosDestino else { return (pistaLlegada, nil) }
-        let pista = pistaLlegada ?? ProcedureChoice.arrivalRunway(in: procs, starRunways: rutaElegida?.star?.runways ?? [])
+        let pista = pistaLlegada ?? vientoLlegada?.runway
+            ?? ProcedureChoice.arrivalRunway(in: procs, starRunways: rutaElegida?.star?.runways ?? [])
         return (pista, ProcedureChoice.bestApproach(in: procs, runway: pista))
     }
 
@@ -126,32 +135,56 @@ final class RutaModel {
         let nivel = nivelParaRuta, ps = pistaSalida, pl = pistaLlegada
         let pistaMinima = avion.minRunwayM
 
+        let maxCruzado = avion.maxCrosswindKt
+        let clima = clima
+
         Task {
             do {
-                let r = try await Task.detached(priority: .userInitiated) { () throws -> Resultado in
+                let r = try await Task.detached(priority: .userInitiated) { () async throws -> Resultado in
+                    let source = try NavDataLocator.locate(xplaneRoot: carpeta)
                     let plan = try existente ?? RoutePlanner(
                         index: indice,
                         graph: AirwayGraph.load(from: indice),
-                        source: NavDataLocator.locate(xplaneRoot: carpeta)
+                        source: source
                     )
                     let o = try Self.resolver(textoOrigen, en: indice)
                     let d = try Self.resolver(textoDestino, en: indice)
+                    let aptO = try? indice.airport(o), aptD = try? indice.airport(d)
+                    let procsO = Self.procedimientos(o, source)
+                    let procsD = Self.procedimientos(d, source)
+
+                    // Clima: si hay viento, la pista se elige por viento de frente.
+                    let metars = try? await clima.metars(for: [o, d])
+                    let mO = metars?[o], mD = metars?[d]
+                    var vientoO: RunwayWind?, vientoD: RunwayWind?
+                    if ps == nil, let m = mO, let apt = aptO {
+                        let conSalida = (procsO?.sids ?? []).flatMap { $0.transitions.filter { $0.hasPrefix("RW") } }.map { String($0.dropFirst(2)) }
+                        vientoO = RunwaySelector.best(runways: apt.runways, windDirection: m.windDirection, windSpeedKt: m.windSpeedKt,
+                                                      gustKt: m.gustKt, maxCrosswindKt: maxCruzado, minLengthM: pistaMinima, among: conSalida)
+                    }
+                    if pl == nil, let m = mD, let apt = aptD {
+                        let conAproximacion = (procsD?.approaches ?? []).compactMap { ProcedureChoice.runway(ofApproach: $0.ident) }
+                        vientoD = RunwaySelector.best(runways: apt.runways, windDirection: m.windDirection, windSpeedKt: m.windSpeedKt,
+                                                      gustKt: m.gustKt, maxCrosswindKt: maxCruzado, minLengthM: pistaMinima, among: conAproximacion)
+                    }
+
                     let opciones = try plan.routes(RouteRequest(
                         origin: o, destination: d,
-                        departureRunway: ps, arrivalRunway: pl,
+                        departureRunway: ps ?? vientoO?.runway, arrivalRunway: pl ?? vientoD?.runway,
                         cruiseFL: nivel, alternatives: 3
                     ))
                     let alternativo = try? AlternatePicker.pick(for: d, excluding: [o], minRunwayM: pistaMinima, in: indice)
-                    let procs = (try? Data(contentsOf: NavDataLocator.locate(xplaneRoot: carpeta).cifpFile(icao: d), options: .mappedIfSafe))
-                        .map { CIFPParser.parse($0, icao: d) }
                     return Resultado(
                         planificador: plan, origen: o, destino: d, opciones: opciones,
                         pistasOrigen: Self.pistas(de: o, en: indice),
                         pistasDestino: Self.pistas(de: d, en: indice),
-                        elevacionOrigen: (try? indice.airport(o))?.elevationFt ?? 0,
-                        elevacionDestino: (try? indice.airport(d))?.elevationFt ?? 0,
+                        elevacionOrigen: aptO?.elevationFt ?? 0,
+                        elevacionDestino: aptD?.elevationFt ?? 0,
                         alternativo: alternativo,
-                        procedimientosDestino: procs
+                        procedimientosDestino: procsD,
+                        metarOrigen: mO, metarDestino: mD,
+                        vientoSalida: vientoO, vientoLlegada: vientoD,
+                        climaNoDisponible: metars == nil
                     )
                 }.value
                 planificador = r.planificador
@@ -164,6 +197,11 @@ final class RutaModel {
                 elevacionDestino = r.elevacionDestino
                 alternativo = r.alternativo
                 procedimientosDestino = r.procedimientosDestino
+                metarOrigen = r.metarOrigen
+                metarDestino = r.metarDestino
+                vientoSalida = r.vientoSalida
+                vientoLlegada = r.vientoLlegada
+                climaNoDisponible = r.climaNoDisponible
                 opciones = r.opciones
                 elegida = 0
                 estado = .listo
@@ -204,6 +242,16 @@ final class RutaModel {
         var elevacionDestino: Int
         var alternativo: AlternateAirport?
         var procedimientosDestino: AirportProcedures?
+        var metarOrigen: Metar?
+        var metarDestino: Metar?
+        var vientoSalida: RunwayWind?
+        var vientoLlegada: RunwayWind?
+        var climaNoDisponible: Bool
+    }
+
+    nonisolated static func procedimientos(_ icao: String, _ source: NavDataSource) -> AirportProcedures? {
+        guard let data = try? Data(contentsOf: source.cifpFile(icao: icao), options: .mappedIfSafe) else { return nil }
+        return CIFPParser.parse(data, icao: icao)
     }
 
     /// Acepta el código OACI ("SACO"), el IATA ("COR") o el nombre ("córdoba").
