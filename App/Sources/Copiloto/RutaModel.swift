@@ -47,6 +47,10 @@ final class RutaModel {
     private(set) var vientoLlegada: RunwayWind?
     private(set) var climaNoDisponible = false
     private let clima = WeatherClient()
+    private let vientos = WindsAloftClient()
+    /// Viento en altura sobre la ruta (Open-Meteo) y el nivel de presión usado.
+    private(set) var vientosAltura: [WindVector] = []
+    private(set) var nivelVientosHpa: Int?
     /// Último .fms guardado para la ruta elegida, o el error al guardar.
     private(set) var fmsGuardado: URL?
     private(set) var fmsError: String?
@@ -77,7 +81,8 @@ final class RutaModel {
         return FlightPlanCalculator.calculate(FlightPlanInput(
             aircraft: avion, route: r,
             originElevationFt: elevacionOrigen, destinationElevationFt: elevacionDestino,
-            cruiseFt: nivelManual.map { $0 * 100 }, payloadKg: cargaKg, alternate: alternativo
+            cruiseFt: nivelManual.map { $0 * 100 }, payloadKg: cargaKg, alternate: alternativo,
+            windComponentKt: WindComponent.along(path: r.waypoints, winds: vientosAltura)
         ))
     }
 
@@ -177,6 +182,9 @@ final class RutaModel {
 
         let maxCruzado = avion.maxCrosswindKt
         let clima = clima
+        let vientos = vientos
+        let avionElegido = avion
+        let nivelElegido = nivelManual
 
         Task {
             do {
@@ -214,6 +222,29 @@ final class RutaModel {
                         cruiseFL: nivel, alternatives: 3
                     ))
                     let alternativo = try? AlternatePicker.pick(for: d, excluding: [o], minRunwayM: pistaMinima, in: indice)
+
+                    // Viento en altura al nivel de crucero, sobre los puntos de todas las alternativas.
+                    var vientosRuta: [WindVector] = []
+                    var hPa: Int?
+                    if let primera = opciones.first {
+                        let sinViento = FlightPlanCalculator.calculate(FlightPlanInput(
+                            aircraft: avionElegido, route: primera,
+                            originElevationFt: aptO?.elevationFt ?? 0, destinationElevationFt: aptD?.elevationFt ?? 0,
+                            cruiseFt: nivelElegido.map { $0 * 100 }))
+                        var puntos: [Coordinate] = []
+                        for op in opciones {
+                            for p in WindComponent.samplePoints(path: op.waypoints, max: 4)
+                            where !puntos.contains(where: { Geo.distanceNm($0, p) < 60 }) {
+                                puntos.append(p)
+                            }
+                        }
+                        let altura = sinViento.geometry.cruiseFt
+                        if let w = try? await vientos.winds(at: puntos.prefix(10).map { ($0.latitude, $0.longitude) }, altitudeFt: altura) {
+                            vientosRuta = w.map { WindVector(coordinate: Coordinate(latitude: $0.latitude, longitude: $0.longitude),
+                                                             directionDeg: $0.directionDeg, speedKt: $0.speedKt) }
+                            hPa = w.first?.pressureHpa
+                        }
+                    }
                     return Resultado(
                         planificador: plan, origen: o, destino: d, opciones: opciones,
                         pistasOrigen: Self.pistas(de: o, en: indice),
@@ -224,7 +255,8 @@ final class RutaModel {
                         procedimientosDestino: procsD,
                         metarOrigen: mO, metarDestino: mD,
                         vientoSalida: vientoO, vientoLlegada: vientoD,
-                        climaNoDisponible: metars == nil
+                        climaNoDisponible: metars == nil,
+                        vientosAltura: vientosRuta, nivelVientosHpa: hPa
                     )
                 }.value
                 planificador = r.planificador
@@ -242,6 +274,8 @@ final class RutaModel {
                 vientoSalida = r.vientoSalida
                 vientoLlegada = r.vientoLlegada
                 climaNoDisponible = r.climaNoDisponible
+                vientosAltura = r.vientosAltura
+                nivelVientosHpa = r.nivelVientosHpa
                 opciones = r.opciones
                 elegida = 0
                 estado = .listo
@@ -287,6 +321,8 @@ final class RutaModel {
         var vientoSalida: RunwayWind?
         var vientoLlegada: RunwayWind?
         var climaNoDisponible: Bool
+        var vientosAltura: [WindVector]
+        var nivelVientosHpa: Int?
     }
 
     nonisolated static func procedimientos(_ icao: String, _ source: NavDataSource) -> AirportProcedures? {

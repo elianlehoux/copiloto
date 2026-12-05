@@ -45,3 +45,28 @@ struct WeatherTests {
         #expect(await contador.n == 2)
     }
 }
+
+@Suite("Viento en altura")
+struct WindsAloftTests {
+    @Test func niveles() {
+        #expect(PressureLevel.nearest(toFeet: 34_000) == 250)
+        #expect(PressureLevel.nearest(toFeet: 36_000) == 250)
+        #expect(PressureLevel.nearest(toFeet: 39_000) == 200)
+        #expect(PressureLevel.nearest(toFeet: 8_000) == 700)
+    }
+
+    @Test func leeVariosPuntosYUnoSolo() throws {
+        let varios = """
+        [{"latitude":-33.7,"longitude":-59.7,"hourly":{"time":["2026-12-05T07:00"],"wind_speed_250hPa":[35.6],"wind_direction_250hPa":[280],"temperature_250hPa":[-48.5]}},
+         {"latitude":-32.3,"longitude":-61.9,"hourly":{"time":["2026-12-05T07:00"],"wind_speed_250hPa":[30.0],"wind_direction_250hPa":[300],"temperature_250hPa":[null]}}]
+        """.data(using: .utf8)!
+        let w = try WindsAloftClient.decode(varios, level: 250)
+        #expect(w.count == 2)
+        #expect(w[0].speedKt == 35.6 && w[0].directionDeg == 280 && w[0].temperatureC == -48.5)
+        #expect(w[1].temperatureC == nil)
+        let uno = """
+        {"latitude":-33.7,"longitude":-59.7,"hourly":{"time":["2026-12-05T07:00"],"wind_speed_700hPa":[12],"wind_direction_700hPa":[90]}}
+        """.data(using: .utf8)!
+        #expect(try WindsAloftClient.decode(uno, level: 700).first?.speedKt == 12)
+    }
+}

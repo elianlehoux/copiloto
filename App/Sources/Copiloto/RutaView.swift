@@ -266,6 +266,10 @@ private struct TarjetaPlan: View {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 5) {
                 fila("Nivel", "FL\(plan.cruiseFL)" + (plan.cruiseFL * 100 == plan.suggestedCruiseFt ? "" : " (sugerido FL\(plan.suggestedCruiseFt / 100))"))
                 fila("Tiempo de vuelo", Self.duracion(plan.flightMinutes))
+                if abs(plan.windComponentKt) >= 1 {
+                    let w = Int(plan.windComponentKt.rounded())
+                    fila("Viento en crucero", w > 0 ? "\(w) kt de cola" : "\(-w) kt de frente")
+                }
                 fila("Distancia", "\(Int(plan.distanceNm.rounded())) NM")
                 fila("Ascenso", "\(Int(plan.geometry.climbNm)) NM · \(Int(plan.geometry.climbMinutes)) min")
                 fila("Descenso", "empieza a \(Int(plan.geometry.descentNm)) NM del destino")
@@ -292,7 +296,9 @@ private struct TarjetaPlan: View {
                 filaPeso("Total a cargar", plan.fuel.blockKg, destacado: true)
             }
             .font(.callout)
-            Text("Sin viento todavía: el viento real llega con el clima. Es una estimación para practicar.")
+            Text(plan.windComponentKt == 0
+                 ? "Sin datos de viento en altura: se calculó sin viento. Es una estimación para practicar."
+                 : "Con el viento en altura de ahora (Open-Meteo). Es una estimación para practicar, no para volar de verdad.")
                 .font(.caption2).foregroundStyle(.tertiary)
 
             Divider()

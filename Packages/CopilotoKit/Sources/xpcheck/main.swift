@@ -3,6 +3,7 @@ import NavData
 import NavIndex
 import PlanEngine
 import RouteEngine
+import Weather
 import XPlaneBridge
 
 // Pruebas de concepto de la fase 0, desde la Terminal.
@@ -181,7 +182,7 @@ func runIndex(_ args: [String]) -> Int32 {
     }
 }
 
-func runRoute(_ args: [String]) -> Int32 {
+func runRoute(_ args: [String]) async -> Int32 {
     let positional = args.enumerated().filter { i, a in
         !a.hasPrefix("--") && (i == 0 || !args[i - 1].hasPrefix("--"))
     }.map(\.element)
@@ -227,11 +228,25 @@ func runRoute(_ args: [String]) -> Int32 {
             let o = try index.airport(best.origin.ident), d = try index.airport(best.destination.ident)
             let alt = try AlternatePicker.pick(for: best.destination.ident, excluding: [best.origin.ident],
                                                minRunwayM: avion.minRunwayM, in: index)
-            let plan = FlightPlanCalculator.calculate(FlightPlanInput(
+            var input = FlightPlanInput(
                 aircraft: avion, route: best,
                 originElevationFt: o?.elevationFt ?? 0, destinationElevationFt: d?.elevationFt ?? 0,
                 cruiseFt: option("--nivel", in: args).flatMap(Int.init).map { $0 * 100 },
-                payloadKg: option("--carga", in: args).flatMap(Double.init), alternate: alt))
+                payloadKg: option("--carga", in: args).flatMap(Double.init), alternate: alt)
+            if args.contains("--viento") {
+                let alt0 = FlightPlanCalculator.calculate(input).geometry.cruiseFt
+                let puntos = WindComponent.samplePoints(path: best.waypoints)
+                do {
+                    let w = try await WindsAloftClient().winds(at: puntos.map { ($0.latitude, $0.longitude) }, altitudeFt: alt0)
+                    let vectors = w.map { WindVector(coordinate: Coordinate(latitude: $0.latitude, longitude: $0.longitude), directionDeg: $0.directionDeg, speedKt: $0.speedKt) }
+                    input.windComponentKt = WindComponent.along(path: best.waypoints, winds: vectors)
+                    let lista = w.map { String(format: "%03.0f°/%.0f kt", $0.directionDeg, $0.speedKt) }.joined(separator: ", ")
+                    print("\n✓ Viento a \(w.first?.pressureHpa ?? 0) hPa en \(w.count) puntos: \(lista) → \(Int(input.windComponentKt.rounded())) kt (positivo de cola)")
+                } catch {
+                    print("\n⚠︎ Sin viento en altura: \(error)")
+                }
+            }
+            let plan = FlightPlanCalculator.calculate(input)
             let g = plan.geometry
             print("\n✓ Plan con \(avion.name), ruta 1:")
             print("  Nivel FL\(plan.cruiseFL) (sugerido FL\(plan.suggestedCruiseFt / 100)), rumbo \(Int(plan.trueCourse.rounded()))°")
@@ -309,7 +324,7 @@ case "datos": status = runNavData(Array(arguments.dropFirst()))
 case "xplane": status = await runXPlane(Array(arguments.dropFirst()))
 case "aeropuertos": status = runAirports(Array(arguments.dropFirst()))
 case "indice": status = runIndex(Array(arguments.dropFirst()))
-case "ruta": status = runRoute(Array(arguments.dropFirst()))
+case "ruta": status = await runRoute(Array(arguments.dropFirst()))
 default:
     print(usage)
     status = 2

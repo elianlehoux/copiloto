@@ -38,10 +38,12 @@ public struct FlightPlanInput: Sendable {
     public var alternate: AlternateAirport?
     public var extraFuelKg: Double
     public var rules: FlightRules
+    /// Viento promedio a lo largo de la ruta en crucero: positivo de cola, negativo de frente.
+    public var windComponentKt: Double
 
     public init(aircraft: AircraftProfile, path: [RouteWaypoint], originElevationFt: Int, destinationElevationFt: Int,
                 cruiseFt: Int? = nil, payloadKg: Double? = nil, alternate: AlternateAirport? = nil,
-                extraFuelKg: Double = 0, rules: FlightRules = .ifr) {
+                extraFuelKg: Double = 0, rules: FlightRules = .ifr, windComponentKt: Double = 0) {
         self.aircraft = aircraft
         self.path = path
         self.originElevationFt = originElevationFt
@@ -51,13 +53,15 @@ public struct FlightPlanInput: Sendable {
         self.alternate = alternate
         self.extraFuelKg = extraFuelKg
         self.rules = rules
+        self.windComponentKt = windComponentKt
     }
 
     public init(aircraft: AircraftProfile, route: RouteOption, originElevationFt: Int, destinationElevationFt: Int,
-                cruiseFt: Int? = nil, payloadKg: Double? = nil, alternate: AlternateAirport? = nil, extraFuelKg: Double = 0) {
+                cruiseFt: Int? = nil, payloadKg: Double? = nil, alternate: AlternateAirport? = nil, extraFuelKg: Double = 0,
+                windComponentKt: Double = 0) {
         self.init(aircraft: aircraft, path: route.waypoints, originElevationFt: originElevationFt,
                   destinationElevationFt: destinationElevationFt, cruiseFt: cruiseFt, payloadKg: payloadKg,
-                  alternate: alternate, extraFuelKg: extraFuelKg)
+                  alternate: alternate, extraFuelKg: extraFuelKg, windComponentKt: windComponentKt)
     }
 }
 
@@ -118,6 +122,8 @@ public struct FlightPlanResult: Sendable {
     public var weights: WeightPlan
     public var alternate: AlternateAirport?
     public var profile: [ProfilePoint]
+    /// Viento promedio usado en crucero (positivo de cola).
+    public var windComponentKt: Double
     /// Avisos en castellano para mostrar tal cual (pesos pasados, combustible que no entra, etc.).
     public var warnings: [String]
 
@@ -142,7 +148,8 @@ public enum FlightPlanCalculator {
             warnings.append("\(ac.name) no sube más de FL\(ac.ceilingFt / 100): uso ese techo.")
             requested = ac.ceilingFt
         }
-        let geo = geometry(distanceNm: distance, cruiseFt: requested, aircraft: ac, originElevationFt: e1, destinationElevationFt: e2)
+        let wind = input.windComponentKt
+        let geo = geometry(distanceNm: distance, cruiseFt: requested, aircraft: ac, originElevationFt: e1, destinationElevationFt: e2, windKt: wind)
         if !geo.reachesCruise {
             warnings.append("El vuelo es corto para FL\(requested / 100): llega como mucho a \(geo.cruiseFt) pies.")
         }
@@ -198,6 +205,7 @@ public enum FlightPlanCalculator {
             flightMinutes: geo.climbMinutes + geo.cruiseMinutes + geo.descentMinutes + ac.approachMinutes,
             fuel: fuel, weights: weights, alternate: input.alternate,
             profile: profile(path: input.path, geometry: geo, originElevationFt: e1, destinationElevationFt: e2),
+            windComponentKt: wind,
             warnings: warnings
         )
     }
@@ -244,27 +252,28 @@ public enum FlightPlanCalculator {
 
     // MARK: Perfil
 
-    static func climbNm(from e: Int, to alt: Int, _ ac: AircraftProfile) -> Double {
-        Double(max(0, alt - e)) / ac.climbRateFpm * ac.climbTASKt / 60
+    static func climbNm(from e: Int, to alt: Int, _ ac: AircraftProfile, windKt: Double = 0) -> Double {
+        Double(max(0, alt - e)) / ac.climbRateFpm * max(40, ac.climbTASKt + windKt / 2) / 60
     }
 
     static func descentNm(from alt: Int, to e: Int, _ ac: AircraftProfile) -> Double {
         Double(max(0, alt - e)) / 1_000 * ac.descentNmPer1000Ft
     }
 
+    /// - Parameter windKt: viento de cola (positivo) o de frente (negativo) en crucero; en ascenso y descenso se toma la mitad.
     public static func geometry(distanceNm d: Double, cruiseFt: Int, aircraft ac: AircraftProfile,
-                                originElevationFt e1: Int, destinationElevationFt e2: Int) -> VerticalGeometry {
+                                originElevationFt e1: Int, destinationElevationFt e2: Int, windKt: Double = 0) -> VerticalGeometry {
         var alt = cruiseFt
-        var climb = climbNm(from: e1, to: alt, ac)
+        var climb = climbNm(from: e1, to: alt, ac, windKt: windKt)
         var descent = descentNm(from: alt, to: e2, ac)
         var reaches = true
         if climb + descent > d {
             // Se cruzan antes: el techo del vuelo es donde se juntan el ascenso y el descenso.
-            let a = ac.climbTASKt / 60 / ac.climbRateFpm
+            let a = max(40, ac.climbTASKt + windKt / 2) / 60 / ac.climbRateFpm
             let b = ac.descentNmPer1000Ft / 1_000
             let peak = (d + Double(e1) * a + Double(e2) * b) / (a + b)
             alt = max(max(e1, e2), Int(peak))
-            climb = climbNm(from: e1, to: alt, ac)
+            climb = climbNm(from: e1, to: alt, ac, windKt: windKt)
             descent = max(0, d - climb)
             reaches = false
         }
@@ -272,8 +281,8 @@ public enum FlightPlanCalculator {
         return VerticalGeometry(
             cruiseFt: alt, climbNm: climb, cruiseNm: cruise, descentNm: descent,
             climbMinutes: Double(max(0, alt - e1)) / ac.climbRateFpm,
-            cruiseMinutes: cruise / ac.cruiseTASKt * 60,
-            descentMinutes: descent / ac.descentTASKt * 60,
+            cruiseMinutes: cruise / max(40, ac.cruiseTASKt + windKt) * 60,
+            descentMinutes: descent / max(40, ac.descentTASKt + windKt / 2) * 60,
             reachesCruise: reaches
         )
     }

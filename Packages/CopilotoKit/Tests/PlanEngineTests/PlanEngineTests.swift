@@ -194,3 +194,47 @@ struct RunwayWindTests {
         #expect(RunwaySelector.best(runways: pistas, windDirection: 10, windSpeedKt: 9, maxCrosswindKt: 33, among: ["18"])?.runway == "18")
     }
 }
+
+@Suite("Viento en ruta")
+struct WindTests {
+    @Test func componenteDeColaYDeFrente() {
+        // Ruta hacia el este por el ecuador.
+        let path = [
+            RouteWaypoint(ident: "A", region: "", coordinate: Coordinate(latitude: 0, longitude: 0)),
+            RouteWaypoint(ident: "B", region: "", coordinate: Coordinate(latitude: 0, longitude: 2)),
+        ]
+        let deOeste = [WindVector(coordinate: Coordinate(latitude: 0, longitude: 1), directionDeg: 270, speedKt: 40)]
+        let deEste = [WindVector(coordinate: Coordinate(latitude: 0, longitude: 1), directionDeg: 90, speedKt: 40)]
+        let cruzado = [WindVector(coordinate: Coordinate(latitude: 0, longitude: 1), directionDeg: 0, speedKt: 40)]
+        #expect(abs(WindComponent.along(path: path, winds: deOeste) - 40) < 0.5)   // de cola
+        #expect(abs(WindComponent.along(path: path, winds: deEste) + 40) < 0.5)    // de frente
+        #expect(abs(WindComponent.along(path: path, winds: cruzado)) < 0.5)
+        #expect(WindComponent.along(path: path, winds: []) == 0)
+    }
+
+    @Test func vientoDeFrenteAlarga() {
+        let calmo = FlightPlanCalculator.calculate(FlightPlanInput(
+            aircraft: .boeing738, path: rutaNoroeste, originElevationFt: 18, destinationElevationFt: 1_604))
+        let frente = FlightPlanCalculator.calculate(FlightPlanInput(
+            aircraft: .boeing738, path: rutaNoroeste, originElevationFt: 18, destinationElevationFt: 1_604, windComponentKt: -50))
+        let cola = FlightPlanCalculator.calculate(FlightPlanInput(
+            aircraft: .boeing738, path: rutaNoroeste, originElevationFt: 18, destinationElevationFt: 1_604, windComponentKt: 50))
+        #expect(frente.flightMinutes > calmo.flightMinutes + 3)
+        #expect(cola.flightMinutes < calmo.flightMinutes - 3)
+        #expect(frente.fuel.tripKg > calmo.fuel.tripKg)
+        #expect(cola.fuel.tripKg < calmo.fuel.tripKg)
+        #expect(abs(frente.geometry.distanceNm - frente.distanceNm) < 0.01)
+        #expect(frente.windComponentKt == -50)
+    }
+
+    @Test func puntosDeMuestra() {
+        let pts = WindComponent.samplePoints(path: rutaNoroeste)
+        #expect(!pts.isEmpty && pts.count <= 6)
+        let corto = WindComponent.samplePoints(path: Array(rutaNoroeste.prefix(2)))
+        #expect(corto.count == 1)
+    }
+
+    @Test func nivelDePresion() {
+        #expect(FlightPlanCalculator.validLevels(trueCourse: 0, rules: .ifr, upToFt: 41_000).last == 41_000)
+    }
+}
