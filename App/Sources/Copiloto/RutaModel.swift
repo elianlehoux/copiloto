@@ -403,6 +403,7 @@ final class RutaModel {
                 opciones = r.opciones
                 elegida = 0
                 estado = .listo
+                fotoDelPerfilSiLaPideLaPrueba()
                 if let primera = r.opciones.first {
                     withAnimation(.easeInOut(duration: 0.6)) { nav.camara = .region(Self.region(de: primera)) }
                 }
@@ -411,6 +412,17 @@ final class RutaModel {
                 estado = .error(String(describing: error))
             }
         }
+    }
+
+    /// Para revisar el gráfico sin permisos de pantalla: `--env COPILOTO_FOTO=/tmp/perfil.png` guarda el perfil como imagen.
+    private func fotoDelPerfilSiLaPideLaPrueba() {
+        guard let destino = ProcessInfo.processInfo.environment["COPILOTO_FOTO"], let plan else { return }
+        let vista = PerfilView(plan: plan).frame(width: 760, height: 300).padding(8).background(Color.white)
+        let render = ImageRenderer(content: vista)
+        render.scale = 2
+        guard let imagen = render.nsImage, let tiff = imagen.tiffRepresentation,
+              let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+        try? png.write(to: URL(fileURLWithPath: destino))
     }
 
     /// Para capturas automáticas: `open --env COPILOTO_RUTA="SABE SACO" Copiloto.app`.
