@@ -23,9 +23,25 @@ struct RutaView: View {
             .id("\(ruta.rutaElegida?.id ?? "")|\(plan.aircraft.id)")
     }
 
+    /// Para capturas de prueba sin tocar la pantalla: COPILOTO_VER=procedimientos|cargar|guia baja hasta esa tarjeta.
+    private static let verAlAbrir = ProcessInfo.processInfo.environment["COPILOTO_VER"]
+
     var body: some View {
+        ScrollViewReader { lector in
+            contenido
+                .onChange(of: ruta.opciones.count) { _, n in
+                    guard n > 0, let destino = Self.verAlAbrir else { return }
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(600))
+                        withAnimation { lector.scrollTo(destino, anchor: .top) }
+                    }
+                }
+        }
+    }
+
+    private var contenido: some View {
         @Bindable var ruta = ruta
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 formulario(ruta: ruta)
                 estado
@@ -39,9 +55,10 @@ struct RutaView: View {
                     if let plan = ruta.plan {
                         TarjetaPlan(plan: plan, llegada: ruta.llegada)
                         if let elegida = ruta.rutaElegida, !elegida.departurePoints.isEmpty || !elegida.arrivalPoints.isEmpty {
-                            TarjetaProcedimientos(opcion: elegida)
+                            TarjetaProcedimientos(opcion: elegida).id("procedimientos")
                         }
-                        TarjetaCargar(avion: plan.aircraft)
+                        TarjetaCargar(avion: plan.aircraft).id("cargar")
+                        Color.clear.frame(height: 0).id("guia")
                         tarjetaGuia(plan)
                     }
                     if let elegida = ruta.rutaElegida {
