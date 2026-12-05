@@ -127,8 +127,15 @@ final class RutaModel {
             transitionAltitudeFt: altitudTransicion,
             originQnhHpa: metarOrigen?.qnhHpa.map { Int($0.rounded()) },
             destinationQnhHpa: metarDestino?.qnhHpa.map { Int($0.rounded()) },
+            approachIdent: l.aproximacion?.ident, approachTransition: transicionAproximacion,
             weight: peso
         ))
+    }
+
+    /// Transición de la aproximación que empalma con el final de la llegada ("IRETI").
+    var transicionAproximacion: String? {
+        guard let app = llegada.aproximacion, let r = rutaElegida else { return nil }
+        return ProcedureChoice.approachTransition(of: app, arrivalFixes: r.arrivalPoints.map(\.ident))
     }
 
     /// Hora estimada de llegada si se sale ahora.
@@ -176,7 +183,7 @@ final class RutaModel {
         let file = FMSFile.make(
             route: r, cycle: indice.info.cycle ?? "0000",
             departureRunway: pistaSalida ?? vientoSalida?.runway,
-            arrivalRunway: llegada.pista, approach: llegada.aproximacion?.ident,
+            arrivalRunway: llegada.pista, approach: llegada.aproximacion?.ident, approachTransition: transicionAproximacion,
             originElevationFt: elevacionOrigen, destinationElevationFt: elevacionDestino
         ) { wp in
             switch (try? indice.waypoint(ident: wp.ident, region: wp.region))?.kind {

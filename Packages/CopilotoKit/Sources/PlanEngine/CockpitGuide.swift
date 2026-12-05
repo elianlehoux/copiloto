@@ -32,6 +32,9 @@ public struct GuideInput: Sendable {
     public var arrivalRunway: String?
     /// "RNAV R01", "ILS I13"…
     public var approach: String?
+    /// Identificador de la aproximación en los CIFP ("R05") y su transición ("IRETI"), para cargarla a mano.
+    public var approachIdent: String?
+    public var approachTransition: String?
     public var transitionAltitudeFt: Int?
     public var originQnhHpa: Int?
     public var destinationQnhHpa: Int?
@@ -40,6 +43,7 @@ public struct GuideInput: Sendable {
 
     public init(plan: FlightPlanResult, route: RouteOption, fmsName: String, departureRunway: String?, arrivalRunway: String?,
                 approach: String?, transitionAltitudeFt: Int?, originQnhHpa: Int?, destinationQnhHpa: Int?,
+                approachIdent: String? = nil, approachTransition: String? = nil,
                 weight: @escaping @Sendable (Double) -> String = { FlightPlanCalculator.kg($0) }) {
         self.plan = plan
         self.route = route
@@ -47,6 +51,8 @@ public struct GuideInput: Sendable {
         self.departureRunway = departureRunway
         self.arrivalRunway = arrivalRunway
         self.approach = approach
+        self.approachIdent = approachIdent
+        self.approachTransition = approachTransition
         self.transitionAltitudeFt = transitionAltitudeFt
         self.originQnhHpa = originQnhHpa
         self.destinationQnhHpa = destinationQnhHpa
@@ -83,15 +89,16 @@ public enum CockpitGuide {
                                   detail: "Si ves «DISCONTINUITY» hay un salto: apretá DEL y la tecla de esa línea, y después EXEC."))
         }
         out.append(GuideSection(title: "FMC: la ruta", symbol: "list.bullet.rectangle", steps: ruta))
+        out.append(manualRoute(g))
 
         var procs: [GuideStep] = []
         if let sid = r.sid {
-            let parts = [g.departureRunway, sid.ident, sid.transition].compactMap { $0 }
+            let parts = [g.departureRunway.map { "RW" + $0 }, sid.ident, sid.transition].compactMap { $0 }
             procs.append(GuideStep("DEP ARR → DEP \(r.origin.ident): pista, salida y transición", value: parts.joined(separator: " · "),
                                    detail: "Vienen con el plan: al lado tiene que decir <ACT>. Si faltan, elegilas y EXEC."))
         }
         if let star = r.star {
-            let parts = [star.ident, g.approach].compactMap { $0 }
+            let parts = [star.ident, g.approachIdent.map(ProcedureChoice.fmcName(ofApproach:)) ?? g.approach, g.approachTransition].compactMap { $0 }
             procs.append(GuideStep("DEP ARR → ARR \(r.destination.ident): llegada y aproximación", value: parts.joined(separator: " · "),
                                    detail: "También vienen con el plan. Si en \(r.destination.ident) se usa otra pista, cambiala en el crucero y EXEC."))
         }
@@ -138,6 +145,56 @@ public enum CockpitGuide {
     }
 
     // MARK: Airbus A330
+
+    /// La ruta cargada a mano, tecla por tecla, para quien no quiere usar el archivo. Probado en el 737 de X-Plane 12.4.
+    static func manualRoute(_ g: GuideInput) -> GuideSection {
+        let r = g.route
+        var steps: [GuideStep] = [
+            GuideStep("Apretá RTE (la página dice FPLN). Escribí la salida y apretá la tecla de ORIGIN (izquierda, arriba).", value: r.origin.ident,
+                      detail: "Lo que escribís aparece abajo de todo. Para borrarlo, mantené apretada CLR. Si ya había una ruta, esto la borra."),
+            GuideStep("Escribí el destino y apretá la tecla de DEST (derecha, arriba).", value: r.destination.ident),
+        ]
+        if let sid = r.sid {
+            let parts = [g.departureRunway.map { "RW" + $0 }, sid.ident, sid.transition].compactMap { $0 }
+            steps.append(GuideStep("DEP ARR → DEP \(r.origin.ident): tocá la pista (derecha), la salida (izquierda) y su transición. EXEC.",
+                                   value: parts.joined(separator: " · ")))
+        }
+        let legs = airwayLegs(r)
+        if !legs.isEmpty {
+            steps.append(GuideStep("RTE, página 2 (NEXT PAGE). En el primer renglón vacío: la aerovía con la tecla de VIA (izquierda) y el punto con la de TO (derecha).",
+                                   detail: "Si va directo a un punto, solo TO."))
+            for leg in legs {
+                if let via = leg.via {
+                    steps.append(GuideStep("VIA · TO", value: "\(via) · \(leg.to)"))
+                } else {
+                    steps.append(GuideStep("Directo: solo TO", value: leg.to))
+                }
+            }
+        }
+        if let star = r.star {
+            let app = g.approachIdent.map(ProcedureChoice.fmcName(ofApproach:))
+            let parts = [app, g.approachTransition, star.ident].compactMap { $0 }
+            steps.append(GuideStep("DEP ARR → ARR \(r.destination.ident): primero la aproximación (derecha) y su transición, después la llegada (izquierda). EXEC.",
+                                   value: parts.joined(separator: " · "),
+                                   detail: "Al elegir la aproximación, la lista de llegadas se achica. Si no las ves, NEXT PAGE."))
+        }
+        steps.append(GuideStep("En LEGS revisá que no haya «DISCONTINUITY».", detail: "Si hay una, apretá DEL, la tecla de ese renglón y EXEC."))
+        return GuideSection(title: "FMC: la ruta a mano (si no usás el archivo)", symbol: "keyboard", steps: steps)
+    }
+
+    /// Tramos de aerovía para cargar en VIA/TO: los puntos seguidos de la misma aerovía van en un solo renglón.
+    static func airwayLegs(_ r: RouteOption) -> [(via: String?, to: String)] {
+        var out: [(via: String?, to: String)] = []
+        if r.sid == nil { out.append((nil, r.start.ident)) }
+        for step in r.steps {
+            if let via = step.airway, let last = out.last, last.via == via {
+                out[out.count - 1].to = step.to.ident
+            } else {
+                out.append((step.airway, step.to.ident))
+            }
+        }
+        return out
+    }
 
     static func airbus(_ g: GuideInput) -> [GuideSection] {
         let p = g.plan, r = g.route

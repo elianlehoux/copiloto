@@ -45,6 +45,20 @@ public enum ProcedureChoice {
         return result
     }
 
+    /// Cómo aparece en el FMC del 737 de X-Plane: "R05" → "RNV05", "I19-X" → "ILS19-X", "D23-Y" → "VDM23-Y".
+    public static func fmcName(ofApproach ident: String) -> String {
+        let prefix: [Character: String] = ["I": "ILS", "L": "LOC", "R": "RNV", "D": "VDM", "V": "VOR", "N": "NDB"]
+        guard let first = ident.first, let name = prefix[first] else { return ident }
+        return name + ident.dropFirst()
+    }
+
+    /// Transición de la aproximación que empalma con la llegada: la que lleva el nombre del último punto
+    /// de la STAR que tenga una (así no queda un salto entre la llegada y la aproximación).
+    public static func approachTransition(of approach: Procedure, arrivalFixes: [String]) -> String? {
+        let names = Set(approach.transitions.filter { !$0.isEmpty && $0 != "ALL" })
+        return arrivalFixes.reversed().first { names.contains($0) }
+    }
+
     /// La mejor aproximación para una pista (o para cualquiera si no se pide una).
     public static func bestApproach(in procedures: AirportProcedures, runway: String?) -> Procedure? {
         procedures.approaches

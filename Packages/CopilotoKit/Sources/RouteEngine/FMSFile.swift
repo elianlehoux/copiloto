@@ -32,11 +32,13 @@ public struct FMSFile: Hashable, Sendable {
     public var star: String?
     public var starTransition: String?
     public var approach: String?
+    /// Transición de la aproximación ("IRETI"): empalma la llegada con la aproximación.
+    public var approachTransition: String?
     public var waypoints: [Waypoint]
 
     public init(cycle: String, departure: String, departureRunway: String? = nil, sid: String? = nil, sidTransition: String? = nil,
                 destination: String, destinationRunway: String? = nil, star: String? = nil, starTransition: String? = nil,
-                approach: String? = nil, waypoints: [Waypoint]) {
+                approach: String? = nil, approachTransition: String? = nil, waypoints: [Waypoint]) {
         self.cycle = cycle
         self.departure = departure
         self.departureRunway = departureRunway
@@ -47,6 +49,7 @@ public struct FMSFile: Hashable, Sendable {
         self.star = star
         self.starTransition = starTransition
         self.approach = approach
+        self.approachTransition = approachTransition
         self.waypoints = waypoints
     }
 
@@ -58,7 +61,7 @@ public struct FMSFile: Hashable, Sendable {
     ///   - kind: tipo de cada punto (2 NDB, 3 VOR, 11 punto); lo sabe el índice de navegación.
     ///   - departureRunway/arrivalRunway: "13", "01"… Si hay SID o STAR conviene darlas.
     public static func make(route r: RouteOption, cycle: String, departureRunway: String?, arrivalRunway: String?,
-                            approach: String?, originElevationFt: Int, destinationElevationFt: Int,
+                            approach: String?, approachTransition: String? = nil, originElevationFt: Int, destinationElevationFt: Int,
                             kind: (RouteWaypoint) -> Int) -> FMSFile {
         var points = [Waypoint(type: 1, ident: r.origin.ident, via: "ADEP", altitudeFt: Double(originElevationFt), coordinate: r.origin.coordinate)]
         points.append(Waypoint(type: kind(r.start), ident: r.start.ident, via: "DRCT", altitudeFt: 0, coordinate: r.start.coordinate))
@@ -79,6 +82,7 @@ public struct FMSFile: Hashable, Sendable {
             star: r.star?.ident,
             starTransition: r.star?.transition,
             approach: arrRunway == nil ? nil : approach,
+            approachTransition: arrRunway == nil || approach == nil ? nil : approachTransition,
             waypoints: points
         )
     }
@@ -97,7 +101,10 @@ public struct FMSFile: Hashable, Sendable {
                 lines.append("STAR \(star)")
                 if let starTransition { lines.append("STARTRANS \(starTransition)") }
             }
-            if let approach { lines.append("APP \(approach)") }
+            if let approach {
+                lines.append("APP \(approach)")
+                if let approachTransition { lines.append("APPTRANS \(approachTransition)") }
+            }
         }
         lines.append("NUMENR \(waypoints.count)")
         for w in waypoints {
@@ -131,7 +138,8 @@ public struct FMSFile: Hashable, Sendable {
             case "STAR": file.star = value
             case "STARTRANS": file.starTransition = value
             case "APP": file.approach = value
-            case "APPTRANS", "NUMENR": break
+            case "APPTRANS": file.approachTransition = value
+            case "NUMENR": break
             default:
                 guard f.count >= 6, let type = Int(f[0]), let alt = Double(f[3]), let lat = Double(f[4]), let lon = Double(f[5]) else {
                     throw ParseError.badLine(i + 1)

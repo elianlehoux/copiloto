@@ -245,6 +245,15 @@ struct FMSFileTests {
         #expect(again.text == file.text)
     }
 
+    @Test func transicionDeLaAproximacion() throws {
+        var file = FMSFile(cycle: "2401", departure: "XORI", destination: "XDES", destinationRunway: "RW36", star: "DES1A",
+                           approach: "R36", approachTransition: "DDDDD", waypoints: [])
+        #expect(file.text.contains("APP R36\nAPPTRANS DDDDD\n"))
+        #expect(try FMSFile.parse(file.text).approachTransition == "DDDDD")
+        file.approach = nil
+        #expect(!file.text.contains("APPTRANS"))
+    }
+
     @Test func sinPistaNoPoneProcedimientos() {
         let file = FMSFile(cycle: "2401", departure: "XORI", sid: "ORI1A", destination: "XDES", star: "DES1A", approach: "I36",
                            waypoints: [])

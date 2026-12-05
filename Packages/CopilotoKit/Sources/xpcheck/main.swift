@@ -316,7 +316,9 @@ func runRoute(_ args: [String]) async -> Int32 {
                 let app = procs.flatMap { ProcedureChoice.bestApproach(in: $0, runway: pista) }
                 let file = FMSFile.make(route: best, cycle: index.info.cycle ?? "0000",
                                         departureRunway: option("--pista-salida", in: args), arrivalRunway: pista,
-                                        approach: app?.ident, originElevationFt: o?.elevationFt ?? 0,
+                                        approach: app?.ident,
+                                        approachTransition: app.flatMap { ProcedureChoice.approachTransition(of: $0, arrivalFixes: best.arrivalPoints.map(\.ident)) },
+                                        originElevationFt: o?.elevationFt ?? 0,
                                         destinationElevationFt: d?.elevationFt ?? 0) { wp in
                     switch (try? index.waypoint(ident: wp.ident, region: wp.region))?.kind {
                     case .ndb: return 2

@@ -346,7 +346,8 @@ struct CockpitGuideTests {
         let r = ruta()
         let plan = FlightPlanCalculator.calculate(FlightPlanInput(aircraft: avion, route: r, originElevationFt: 18, destinationElevationFt: 1_604))
         return GuideInput(plan: plan, route: r, fmsName: "XORIXDES", departureRunway: "13", arrivalRunway: "01",
-                          approach: "RNAV R01", transitionAltitudeFt: 3_000, originQnhHpa: 1016, destinationQnhHpa: 1013)
+                          approach: "RNAV R01", transitionAltitudeFt: 3_000, originQnhHpa: 1016, destinationQnhHpa: 1013,
+                          approachIdent: "R01", approachTransition: "CCCCC")
     }
 
     func valores(_ secciones: [GuideSection]) -> [String] { secciones.flatMap(\.steps).compactMap(\.value) }
@@ -365,17 +366,38 @@ struct CockpitGuideTests {
     @Test func guiaDelBoeingConLosValoresDelPlan() {
         let g = entrada(.boeing738)
         let secciones = CockpitGuide.sections(g)
-        #expect(secciones.map(\.title).starts(with: ["Antes de arrancar", "FMC: la ruta", "FMC: salida y llegada", "FMC: alturas (VNAV)"]))
+        #expect(secciones.map(\.title).starts(with: ["Antes de arrancar", "FMC: la ruta", "FMC: la ruta a mano (si no usás el archivo)",
+                                                       "FMC: salida y llegada", "FMC: alturas (VNAV)"]))
         let v = valores(secciones)
         #expect(v.contains("XORIXDES"))
-        #expect(v.contains("13 · ORI1A · AAAAA"))
-        #expect(v.contains("DES1A · RNAV R01"))
+        #expect(v.contains("RW13 · ORI1A · AAAAA"))
+        #expect(v.contains("DES1A · RNV01 · CCCCC"))
         #expect(v.contains("3000"))
         #expect(v.contains("\(g.plan.cruiseFL)"))
         #expect(v.contains("130"))
         #expect(v.contains("1016") && v.contains("1013"))
         #expect(v.contains("5") && v.contains("30"))
         #expect(v.contains(FlightPlanCalculator.kg(g.plan.fuel.blockKg)))
+    }
+
+    @Test func rutaAManoTeclaPorTecla() throws {
+        let manual = try #require(CockpitGuide.sections(entrada(.boeing738)).first { $0.title.hasPrefix("FMC: la ruta a mano") })
+        let v = manual.steps.compactMap(\.value)
+        // Origen, destino, salida, un solo renglón por aerovía y la llegada con la aproximación primero.
+        #expect(v == ["XORI", "XDES", "RW13 · ORI1A · AAAAA", "UW5 · CCCCC", "RNV01 · CCCCC · DES1A"])
+        // Sin salida publicada, el primer renglón va directo al primer punto.
+        var r = ruta()
+        r.sid = nil
+        #expect(CockpitGuide.airwayLegs(r).first?.via == nil)
+        #expect(CockpitGuide.airwayLegs(r).first?.to == "AAAAA")
+    }
+
+    @Test func nombresDelFMC() {
+        #expect(ProcedureChoice.fmcName(ofApproach: "R05") == "RNV05")
+        #expect(ProcedureChoice.fmcName(ofApproach: "I19-X") == "ILS19-X")
+        #expect(ProcedureChoice.fmcName(ofApproach: "D23-Y") == "VDM23-Y")
+        #expect(ProcedureChoice.fmcName(ofApproach: "L19-Y") == "LOC19-Y")
+        #expect(ProcedureChoice.fmcName(ofApproach: "Z05") == "Z05")
     }
 
     @Test func guiaDeLaCessnaYDelAirbus() {
