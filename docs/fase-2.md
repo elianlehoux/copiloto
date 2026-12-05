@@ -1,0 +1,47 @@
+# Fase 2: motor de planificación
+
+Estado al 5 de diciembre de 2026 (noche). Todo funciona sin IA.
+
+## Qué hay
+
+| Parte | Dónde | Estado |
+|---|---|---|
+| Grafo de aerovías con sentido (N/F/B), altas y bajas | `RouteEngine/AirwayGraph.swift` | ✅ 46.860 puntos, 190.058 tramos, se arma en 0,08 s |
+| Búsqueda A* con SID y STAR publicadas, 3 alternativas distintas | `RouteEngine/RoutePlanner.swift` | ✅ SABE→SACO: 3 rutas en 10 ms |
+| Exportar e importar .fms v11 (FMC, G1000) | `RouteEngine/FMSFile.swift` | ✅ se relee igual; falta probarlo en X-Plane |
+| Aviones de X-Plane: 737-800, A330-300, Cessna 172 | `PlanEngine/AircraftProfile.swift` | 🟡 valores iniciales, falta calibrar con vuelos |
+| Nivel de crucero (regla semicircular, techo, distancia) | `PlanEngine/FlightPlanCalculator.swift` | ✅ |
+| Perfil vertical con TOC y TOD | idem | ✅ sin viento |
+| Combustible (rodaje, viaje, 5 %, alternativo, reserva 30 min) y pesos en kg | idem | ✅ sin viento |
+| Alternativo más cercano con pista suficiente | `PlanEngine/AlternatePicker.swift` | ✅ falta mirar el clima |
+| Aproximación (ILS > LOC > RNAV > VOR > NDB) | `PlanEngine/ProcedureChoice.swift` | ✅ |
+| Pista por viento de frente (límite de cruzado por avión) | `PlanEngine/RunwayWind.swift` | ✅ |
+| METAR de aviationweather.gov con caché de 10 min | `Weather/Metar.swift` | ✅ |
+| Panel Ruta en la app, perfil vertical, clima, guardar .fms | `App/Sources/Copiloto/Ruta*.swift`, `PerfilView.swift` | ✅ compila y anda en la Mac |
+
+73 pruebas automáticas, todas con datos inventados (nunca datos reales de X-Plane en el repo).
+
+## Probar desde la Terminal
+
+```
+cd Packages/CopilotoKit
+swift run -c release xpcheck ruta "$HOME/Library/Application Support/Steam/steamapps/common/X-Plane 12" SABE SACO
+swift run -c release xpcheck ruta "…/X-Plane 12" SAEZ SAWH --avion A333
+swift run -c release xpcheck ruta "…/X-Plane 12" SABE SACO --pista-salida 13 --fms /tmp/SABESACO.fms
+```
+
+## Resultados con los datos reales (AIRAC 2406 de X-Plane)
+
+- SABE→SACO, 737: `ATOV3B ATOVO UW5 ASISA ASIS1Q`, 354 NM, FL340, 1 h 06 min, 5.020 kg de combustible, alternativo SAOS, llegada pista 01 RNAV.
+- SAEZ→SAWH, A330: FL380, 3 h 04 min, 21.910 kg.
+- SADF→SAAR, Cessna 172: 8.000 ft, 1 h 23 min, 66 kg.
+
+## Falta para cerrar la fase
+
+- Vientos en altura (Open-Meteo) para tiempo y combustible.
+- TAF y clima del alternativo.
+- Restricciones de altura y velocidad de SID y STAR en el perfil.
+- MORA/MSA en la validación.
+- V1, VR, V2 y flaps de referencia.
+- Calibrar consumos con vuelos reales en X-Plane y con SimBrief.
+- Probar el .fms en el FMC del 737 (de día, con la Mac en silencio).
