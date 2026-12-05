@@ -23,15 +23,37 @@ struct PerfilView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
     }
 
+    /// Qué puntos llevan nombre sin que se pisen: siempre los extremos, TOC y TOD;
+    /// después los que tienen restricción y el resto, si queda lugar.
+    static func etiquetasVisibles(_ perfil: [ProfilePoint], separacionNm: Double) -> Set<Int> {
+        var elegidos: [(Int, Double)] = []
+        func libre(_ d: Double) -> Bool { !elegidos.contains { abs($0.1 - d) < separacionNm } }
+        let orden: [(ProfilePoint) -> Bool] = [
+            { $0.kind == .origin || $0.kind == .destination },
+            { $0.kind == .topOfClimb || $0.kind == .topOfDescent },
+            { $0.restriction != nil },
+            { $0.kind == .waypoint },
+        ]
+        for regla in orden {
+            for (i, p) in perfil.enumerated() where regla(p) && !elegidos.contains(where: { $0.0 == i }) {
+                if p.kind == .origin || p.kind == .destination || p.kind == .topOfClimb || p.kind == .topOfDescent || libre(p.distanceNm) {
+                    elegidos.append((i, p.distanceNm))
+                }
+            }
+        }
+        return Set(elegidos.map(\.0))
+    }
+
     private var grafico: some View {
         let linea = Array(plan.profile.enumerated())
         let marcas = plan.profile.enumerated().filter { $0.element.kind != .bend }
+        let conNombre = Self.etiquetasVisibles(plan.profile, separacionNm: plan.distanceNm / 30)
         return Chart {
             ForEach(linea, id: \.offset) { _, p in
                 TramoPerfil(punto: p)
             }
-            ForEach(marcas, id: \.offset) { _, p in
-                MarcaPerfil(punto: p)
+            ForEach(marcas, id: \.offset) { i, p in
+                MarcaPerfil(punto: p, conNombre: conNombre.contains(i))
             }
         }
         .chartYScale(domain: 0...(Double(plan.geometry.cruiseFt) * 1.3 + 500))
@@ -76,6 +98,7 @@ private struct TramoPerfil: ChartContent {
 /// Un punto con nombre: TOC/TOD en naranja, restricciones en violeta.
 private struct MarcaPerfil: ChartContent {
     let punto: ProfilePoint
+    let conNombre: Bool
 
     private var clave: Bool { punto.kind == .topOfClimb || punto.kind == .topOfDescent }
     private var color: Color { clave ? .orange : (punto.restriction == nil ? .accentColor : .purple) }
@@ -87,7 +110,7 @@ private struct MarcaPerfil: ChartContent {
             .symbolSize(tamano)
             .foregroundStyle(color)
             .annotation(position: clave ? .bottom : .top, spacing: 2) {
-                Etiqueta(punto: punto, clave: clave)
+                if conNombre { Etiqueta(punto: punto, clave: clave) }
             }
     }
 }
