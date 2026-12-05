@@ -234,6 +234,17 @@ struct FMSFileTests {
         #expect(again == file)
     }
 
+    /// Las coordenadas reales tienen más de 6 decimales: se comparan como texto, no como números.
+    @Test func coordenadasConMuchosDecimales() throws {
+        let file = FMSFile(cycle: "2401", departure: "XORI", destination: "XDES", waypoints: [
+            .init(type: 1, ident: "XORI", via: "ADEP", altitudeFt: 18, coordinate: Coordinate(latitude: -34.55888888, longitude: -58.41638888)),
+            .init(type: 1, ident: "XDES", via: "ADES", altitudeFt: 1_604, coordinate: Coordinate(latitude: -31.31, longitude: -64.20833333)),
+        ])
+        let again = try FMSFile.parse(file.text)
+        #expect(again != file)
+        #expect(again.text == file.text)
+    }
+
     @Test func sinPistaNoPoneProcedimientos() {
         let file = FMSFile(cycle: "2401", departure: "XORI", sid: "ORI1A", destination: "XDES", star: "DES1A", approach: "I36",
                            waypoints: [])

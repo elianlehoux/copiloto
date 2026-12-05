@@ -327,7 +327,7 @@ func runRoute(_ args: [String]) async -> Int32 {
                 let url = URL(fileURLWithPath: (destino as NSString).expandingTildeInPath)
                 try file.text.write(to: url, atomically: true, encoding: .utf8)
                 let again = try FMSFile.parse(String(contentsOf: url, encoding: .utf8))
-                print("\n✓ .fms guardado en \(url.path) (\(file.waypoints.count) puntos, se relee \(again == file ? "igual" : "DISTINTO"))")
+                print("\n✓ .fms guardado en \(url.path) (\(file.waypoints.count) puntos, se relee \(again.text == file.text ? "igual" : "DISTINTO"))")
                 print(file.text)
             }
         }

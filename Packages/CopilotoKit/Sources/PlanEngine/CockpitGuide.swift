@@ -74,8 +74,8 @@ public enum CockpitGuide {
 
         var ruta: [GuideStep] = [
             GuideStep("Abrí el FMC (la pantallita entre los dos pilotos) y apretá INDEX → ROUTE MENU → CO ROUTE LIST."),
-            GuideStep("Elegí el plan", value: g.fmsName, detail: "Si no aparece: en RTE escribí \(g.fmsName) y apretá la tecla de CO ROUTE."),
-            GuideStep("Apretá EXEC (se apaga la luz): la ruta queda activa."),
+            GuideStep("Elegí el plan", value: g.fmsName, detail: "En la lista aparece cortado, como «\(g.fmsName).F». Apretá la tecla de al lado."),
+            GuideStep("Arriba tiene que decir ACT FPLN: la ruta ya quedó activa.", detail: "Si se prende la luz de EXEC, apretala."),
         ]
         let path = r.fullPath
         if path.count > 2 {
@@ -88,22 +88,24 @@ public enum CockpitGuide {
         if let sid = r.sid {
             let parts = [g.departureRunway, sid.ident, sid.transition].compactMap { $0 }
             procs.append(GuideStep("DEP ARR → DEP \(r.origin.ident): pista, salida y transición", value: parts.joined(separator: " · "),
-                                   detail: "Suelen venir con el plan; si faltan, elegilas y EXEC."))
+                                   detail: "Vienen con el plan: al lado tiene que decir <ACT>. Si faltan, elegilas y EXEC."))
         }
         if let star = r.star {
             let parts = [star.ident, g.approach].compactMap { $0 }
             procs.append(GuideStep("DEP ARR → ARR \(r.destination.ident): llegada y aproximación", value: parts.joined(separator: " · "),
-                                   detail: "Se puede dejar para el crucero, cuando sepas qué pista se usa en \(r.destination.ident)."))
+                                   detail: "También vienen con el plan. Si en \(r.destination.ident) se usa otra pista, cambiala en el crucero y EXEC."))
         }
         if !procs.isEmpty { out.append(GuideSection(title: "FMC: salida y llegada", symbol: "point.topleft.down.to.point.bottomright.curvepath", steps: procs)) }
 
         var vnav: [GuideStep] = []
         if let ta = g.transitionAltitudeFt {
-            vnav.append(GuideStep("CLB (VNAV 1/3): altitud de transición", value: "\(ta)",
-                                  detail: "El FMC trae 18000, la de EE. UU. Acá es \(thousands(ta)) ft."))
+            vnav.append(GuideStep("CLB: escribí la altitud de transición y apretá la tecla de TRANS ALT (derecha, arriba)", value: "\(ta)",
+                                  detail: "El FMC trae 18000, la de EE. UU. Acá es \(thousands(ta)) ft. Después EXEC."))
         }
-        vnav.append(GuideStep("CRZ (VNAV 2/3): altura de crucero", value: "\(p.cruiseFL)", detail: "FL\(p.cruiseFL) son \(thousands(p.geometry.cruiseFt)) ft con el altímetro en 1013."))
-        vnav.append(GuideStep("Límite de velocidad bajo 10.000 ft", value: "250/10000", detail: "Ya viene cargado en CLB y DES."))
+        vnav.append(GuideStep("CRZ: escribí la altura de crucero y apretá la tecla de CRZ ALT (derecha, arriba)", value: "\(p.cruiseFL)",
+                              detail: "Queda FL\(p.cruiseFL): \(thousands(p.geometry.cruiseFt)) ft con el altímetro en 1013. Después EXEC."))
+        vnav.append(GuideStep("Límite de velocidad bajo 10.000 ft", value: "250/10000",
+                              detail: "Ya viene cargado en CLB y DES\(g.transitionAltitudeFt.map { $0 < 10_000 ? " (con la transición baja se ve 250/FL100)" : "" } ?? "")."))
         out.append(GuideSection(title: "FMC: alturas (VNAV)", symbol: "arrow.up.and.down", steps: vnav))
 
         out.append(GuideSection(title: "Panel del piloto automático", symbol: "slider.horizontal.3", steps: [

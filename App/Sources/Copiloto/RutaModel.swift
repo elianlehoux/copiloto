@@ -191,7 +191,7 @@ final class RutaModel {
             let url = folder.appendingPathComponent(file.name + ".fms")
             try file.text.write(to: url, atomically: true, encoding: .utf8)
             // Comprobación: se relee y tiene que dar lo mismo.
-            guard try FMSFile.parse(String(contentsOf: url, encoding: .utf8)) == file else {
+            guard try FMSFile.parse(String(contentsOf: url, encoding: .utf8)).text == file.text else {
                 fmsError = "El archivo se guardó pero al releerlo no coincide."
                 return
             }
