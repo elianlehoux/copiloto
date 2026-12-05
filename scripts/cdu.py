@@ -6,6 +6,7 @@ Sirve para probar la guía de cabina sin tocar el simulador.
   python3 scripts/cdu.py index ls_1r ls_2l               → INDEX, ROUTE MENU, CO ROUTE LIST
   python3 scripts/cdu.py crz texto:360 ls_1r exec        → CRZ ALT FL360 y EXEC
   python3 scripts/cdu.py legs espera:1 next              → LEGS, esperar 1 s, página siguiente
+  python3 scripts/cdu.py borrar                          → CLR apretado largo: vacía el bloc
 
 Las teclas son los comandos sim/FMS/… (index, fpln, legs, dep_arr, clb, crz, des,
 exec, next, prev, ls_1l…ls_6r, key_A…, key_clear).
@@ -71,6 +72,9 @@ if __name__ == "__main__":
             type_text(arg[6:])
         elif arg.startswith("espera:"):
             time.sleep(float(arg[7:]))
+        elif arg == "borrar":
+            post(f"/command/{cmd_id('key_clear')}/activate", {"duration": 1.5})
+            time.sleep(1.8)
         else:
             press(arg)
     time.sleep(0.4)
