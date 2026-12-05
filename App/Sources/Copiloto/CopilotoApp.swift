@@ -7,6 +7,7 @@ struct CopilotoApp: App {
     @State private var pruebas = PruebasModel()
     @State private var nav = NavegacionModel()
     @State private var ruta = RutaModel()
+    @State private var enVivo = EnVivoModel()
     @AppStorage("tema") private var tema: Tema = .sistema
 
     var body: some Scene {
@@ -15,6 +16,7 @@ struct CopilotoApp: App {
                 .environment(pruebas)
                 .environment(nav)
                 .environment(ruta)
+                .environment(enVivo)
                 .preferredColorScheme(tema.colorScheme)
                 .frame(minWidth: 1100, minHeight: 700)
         }

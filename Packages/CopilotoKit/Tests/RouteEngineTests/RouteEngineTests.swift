@@ -175,6 +175,42 @@ struct ProcedurePathTests {
     }
 }
 
+@Suite("Avance sobre la ruta")
+struct RouteProgressTests {
+    let path = [
+        RouteWaypoint(ident: "AAA", region: "SA", coordinate: Coordinate(latitude: -34, longitude: -58)),
+        RouteWaypoint(ident: "BBB", region: "SA", coordinate: Coordinate(latitude: -34, longitude: -57)),
+        RouteWaypoint(ident: "CCC", region: "SA", coordinate: Coordinate(latitude: -33, longitude: -57)),
+    ]
+
+    @Test func enMitadDelPrimerTramo() throws {
+        let p = try #require(RouteProgress.compute(path: path, position: Coordinate(latitude: -34, longitude: -57.5)))
+        #expect(p.next.ident == "BBB" && p.nextIndex == 1)
+        #expect(abs(p.distanceToNextNm - 24.9) < 0.5)
+        #expect(abs(p.remainingNm - (p.distanceToNextNm + 60)) < 0.5)
+        #expect(abs(p.crossTrackNm) < 0.2)
+    }
+
+    @Test func corridoALaDerecha() throws {
+        // Volando al este, el sur queda a la derecha.
+        let p = try #require(RouteProgress.compute(path: path, position: Coordinate(latitude: -34.1, longitude: -57.5)))
+        #expect(p.crossTrackNm > 5.5 && p.crossTrackNm < 6.5)
+        let q = try #require(RouteProgress.compute(path: path, position: Coordinate(latitude: -33.5, longitude: -57.2)))
+        // Volando al norte, el oeste queda a la izquierda.
+        #expect(q.next.ident == "CCC")
+        #expect(q.crossTrackNm < -9)
+    }
+
+    @Test func enElOrigenYAlLlegar() throws {
+        let inicio = try #require(RouteProgress.compute(path: path, position: path[0].coordinate))
+        #expect(inicio.next.ident == "BBB")
+        #expect(abs(inicio.remainingNm - (49.7 + 60)) < 1)
+        let fin = try #require(RouteProgress.compute(path: path, position: Coordinate(latitude: -33.01, longitude: -57)))
+        #expect(fin.next.ident == "CCC" && fin.remainingNm < 1)
+        #expect(RouteProgress.compute(path: [path[0]], position: path[0].coordinate) == nil)
+    }
+}
+
 @Suite("Archivo .fms")
 struct FMSFileTests {
     @Test func exportaYReleeIgual() throws {

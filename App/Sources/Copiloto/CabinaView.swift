@@ -1,4 +1,6 @@
+import RouteEngine
 import SwiftUI
+import XPlaneBridge
 
 /// Capas del mapa que se pueden prender y apagar.
 struct Capas: Equatable {
@@ -27,6 +29,7 @@ struct CabinaView: View {
     @Environment(NavegacionModel.self) private var nav
     @Environment(PruebasModel.self) private var pruebas
     @Environment(RutaModel.self) private var ruta
+    @Environment(EnVivoModel.self) private var enVivo
 
     var body: some View {
         HStack(spacing: 0) {
@@ -41,6 +44,11 @@ struct CabinaView: View {
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .topTrailing)
                     .padding(.trailing, 44)
+                if let avance = enVivo.avance(en: ruta.rutaElegida), let p = enVivo.posicion {
+                    AvanceView(avance: avance, posicion: p)
+                        .padding(.top, 60)
+                        .frame(maxWidth: .infinity, alignment: .top)
+                }
                 if capas.ruta, let plan = ruta.plan {
                     PerfilView(plan: plan)
                         .frame(height: 150)
@@ -68,8 +76,11 @@ struct CabinaView: View {
             .frame(width: 360)
         }
         .navigationTitle("Copiloto")
-        .navigationSubtitle("Fase 2 · rutas por aerovías")
+        .navigationSubtitle("Fase 3 · cargar y volar en X-Plane")
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                EstadoXPlane()
+            }
             ToolbarItem(placement: .primaryAction) {
                 Picker("Tema", selection: $tema) {
                     ForEach(Tema.allCases) { Text($0.nombre).tag($0) }
@@ -80,6 +91,7 @@ struct CabinaView: View {
         }
         .task {
             nav.preparar(carpeta: pruebas.carpetaXPlane)
+            enVivo.empezar()
         }
         .onChange(of: pruebas.carpetaXPlane) { _, nueva in
             nav.preparar(carpeta: nueva)
@@ -92,6 +104,76 @@ struct CabinaView: View {
         }
         .onChange(of: nav.estado) { _, _ in
             ruta.calcularSiLoPideLaPrueba(nav: nav, carpeta: pruebas.carpetaXPlane)
+        }
+    }
+}
+
+/// Si X-Plane está abierto, en la barra de arriba.
+private struct EstadoXPlane: View {
+    @Environment(EnVivoModel.self) private var enVivo
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(texto).font(.caption)
+        }
+        .padding(.horizontal, 8)
+        .help(ayuda)
+    }
+
+    private var color: Color {
+        switch enVivo.estado {
+        case .conectado: return .green
+        case .buscando: return .gray
+        case .sinPermiso, .error: return .orange
+        }
+    }
+
+    private var texto: String {
+        switch enVivo.estado {
+        case .conectado(let version): return version
+        case .buscando: return "X-Plane cerrado"
+        case .sinPermiso: return "X-Plane: falta un permiso"
+        case .error: return "X-Plane no contesta"
+        }
+    }
+
+    private var ayuda: String {
+        switch enVivo.estado {
+        case .conectado: return "Conectado: el avión aparece en el mapa."
+        case .buscando: return "Cuando abras X-Plane se conecta solo."
+        case .sinPermiso: return "En X-Plane: Ajustes → Red → activá «Aceptar conexiones entrantes» (Web API)."
+        case .error(let detalle): return detalle
+        }
+    }
+}
+
+/// Próximo punto y cuánto falta, arriba del mapa, mientras volás.
+private struct AvanceView: View {
+    let avance: RouteProgress
+    let posicion: AircraftPosition
+
+    var body: some View {
+        HStack(spacing: 14) {
+            dato("Próximo", "\(avance.next.ident) · \(Int(avance.distanceToNextNm.rounded())) NM")
+            dato("Faltan", "\(Int(avance.remainingNm.rounded())) NM")
+            dato("Altura", posicion.altitudeFt >= 18_000 ? "FL\(Int((posicion.altitudeFt / 100).rounded()))" : "\(Int((posicion.altitudeFt / 100).rounded()) * 100) ft")
+            dato("Velocidad", "\(Int(posicion.groundSpeedKt.rounded())) kt")
+            if abs(avance.crossTrackNm) >= 1 {
+                dato("Fuera de ruta", String(format: "%.0f NM a la %@", abs(avance.crossTrackNm), avance.crossTrackNm > 0 ? "derecha" : "izquierda"))
+                    .foregroundStyle(.orange)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.regularMaterial, in: Capsule())
+        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+    }
+
+    private func dato(_ titulo: String, _ valor: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(titulo).font(.caption2).foregroundStyle(.secondary)
+            Text(valor).font(.system(.callout, design: .rounded).weight(.semibold).monospacedDigit())
         }
     }
 }

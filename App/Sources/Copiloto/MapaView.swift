@@ -8,6 +8,7 @@ import SwiftUI
 struct MapaView: View {
     let capas: Capas
     @Environment(PruebasModel.self) private var pruebas
+    @Environment(EnVivoModel.self) private var enVivo
     @Environment(NavegacionModel.self) private var nav
     @Environment(RutaModel.self) private var ruta
 
@@ -68,7 +69,7 @@ struct MapaView: View {
                 }
                 .annotationTitles(.hidden)
             }
-            if capas.avion, let posicion = pruebas.posicion {
+            if capas.avion, let posicion = enVivo.posicion ?? pruebas.posicion {
                 Annotation("Tu avión", coordinate: .init(latitude: posicion.latitude, longitude: posicion.longitude), anchor: .center) {
                     Image(systemName: "airplane")
                         .font(.title)
