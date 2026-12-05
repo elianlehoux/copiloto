@@ -31,13 +31,17 @@ struct CabinaView: View {
     @Environment(PruebasModel.self) private var pruebas
     @Environment(RutaModel.self) private var ruta
     @Environment(EnVivoModel.self) private var enVivo
+    @Environment(TutorialModel.self) private var tutorial
 
     private var centro: some View {
         ZStack(alignment: .topLeading) {
             MapaView(capas: capas)
+                .marcaTutorial("mapa")
             CapasPanel(capas: $capas)
+                .marcaTutorial("capas")
                 .padding(12)
             BuscadorView()
+                .marcaTutorial("buscador")
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .topTrailing)
                 .padding(.trailing, 44)
@@ -46,6 +50,7 @@ struct CabinaView: View {
                 .frame(maxWidth: .infinity, alignment: .top)
             if capas.ruta, let plan = ruta.plan {
                 PerfilView(plan: plan, conAvion: true)
+                    .marcaTutorial("perfil")
                     .frame(height: 150)
                     .padding(.leading, 12)
                     .padding(.trailing, 70)
@@ -59,6 +64,7 @@ struct CabinaView: View {
         HStack(spacing: 0) {
             ChatPanel()
                 .frame(width: 290)
+                .marcaTutorial("chat")
             Divider()
             centro
             Divider()
@@ -68,6 +74,7 @@ struct CabinaView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .marcaTutorial("pestanas")
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
                 .padding(.bottom, 4)
@@ -80,11 +87,40 @@ struct CabinaView: View {
             .frame(width: 360)
             .background(Estilo.fondo)
         }
+        .overlayPreferenceValue(MarcasTutorial.self) { marcas in
+            if let paso = tutorial.paso, let i = tutorial.indice {
+                GeometryReader { geo in
+                    CapaTutorial(paso: paso, numero: i + 1, total: TutorialModel.pasos.count,
+                                 marco: paso.objetivo.flatMap { marcas[$0] }.map { geo[$0] },
+                                 tamano: geo.size,
+                                 buscando: paso.necesitaRuta && ruta.calculando,
+                                 siguiente: { tutorial.siguiente() },
+                                 atras: { tutorial.atras() },
+                                 cerrar: { tutorial.terminar() })
+                }
+                .transition(.opacity)
+            }
+        }
+        .onChange(of: tutorial.indice) { _, i in
+            guard let i else { return }
+            let paso = TutorialModel.pasos[i]
+            panel = .ruta
+            if paso.objetivo == "perfil" { capas.ruta = true }
+            if paso.necesitaRuta, ruta.opciones.isEmpty, !ruta.calculando, nav.indice != nil {
+                ruta.calcular(nav: nav, carpeta: pruebas.carpetaXPlane)
+            }
+        }
         .navigationTitle("Copiloto")
         .navigationSubtitle("Fase 3 · cargar y volar en X-Plane")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 EstadoXPlane()
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button { tutorial.empezar() } label: {
+                    Label("Cómo usar Copiloto", systemImage: "questionmark.circle")
+                }
+                .help("Cómo usar Copiloto: te muestra dónde está cada cosa")
             }
             ToolbarItem(placement: .primaryAction) {
                 Picker("Tema", selection: $tema) {
@@ -97,6 +133,10 @@ struct CabinaView: View {
         .task {
             nav.preparar(carpeta: pruebas.carpetaXPlane)
             enVivo.empezar()
+            if let n = tutorial.abrirAlEmpezar {
+                try? await Task.sleep(for: .seconds(1.2))
+                tutorial.empezar(en: n)
+            }
         }
         .onChange(of: pruebas.carpetaXPlane) { _, nueva in
             nav.preparar(carpeta: nueva)

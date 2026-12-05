@@ -10,6 +10,7 @@ struct RutaView: View {
     @Environment(RutaModel.self) private var ruta
     @Environment(NavegacionModel.self) private var nav
     @Environment(PruebasModel.self) private var pruebas
+    @Environment(TutorialModel.self) private var tutorial
     @AppStorage("unidadPeso") private var unidadPeso: UnidadPeso = .kg
 
     private func paso(_ ruta: RutaModel) -> Double { ruta.avion.category == .jet ? 100 : 5 }
@@ -29,7 +30,17 @@ struct RutaView: View {
     var body: some View {
         ScrollViewReader { lector in
             contenido
+                .onChange(of: tutorial.indice) { _, _ in
+                    guard let destino = tutorial.paso?.desplazar else { return }
+                    withAnimation { lector.scrollTo(destino, anchor: .top) }
+                }
                 .onChange(of: ruta.opciones.count) { _, n in
+                    if n > 0, let destino = tutorial.paso?.desplazar {
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(300))
+                            withAnimation { lector.scrollTo(destino, anchor: .top) }
+                        }
+                    }
                     guard n > 0, let destino = Self.verAlAbrir else { return }
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(600))
@@ -43,7 +54,7 @@ struct RutaView: View {
         @Bindable var ruta = ruta
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                formulario(ruta: ruta)
+                formulario(ruta: ruta).id("arriba")
                 estado
                 if !ruta.opciones.isEmpty {
                     let base = ruta.opciones.first?.distanceNm ?? 0
@@ -54,14 +65,16 @@ struct RutaView: View {
                                 .onTapGesture { ruta.elegir(i, nav: nav) }
                         }
                     }
+                    .id("rutas")
+                    .marcaTutorial("rutas")
                     if let plan = ruta.plan {
-                        TarjetaPlan(plan: plan, llegada: ruta.llegada)
+                        TarjetaPlan(plan: plan, llegada: ruta.llegada).id("plan").marcaTutorial("plan")
                     }
                     TarjetaClima().id("clima")
                     if let plan = ruta.plan {
-                        TarjetaCargar(avion: plan.aircraft).id("cargar")
+                        TarjetaCargar(avion: plan.aircraft).id("cargar").marcaTutorial("cargar")
                         Color.clear.frame(height: 0).id("guia")
-                        tarjetaGuia(plan)
+                        tarjetaGuia(plan).marcaTutorial("guia")
                         if let elegida = ruta.rutaElegida, !elegida.departurePoints.isEmpty || !elegida.arrivalPoints.isEmpty {
                             TarjetaProcedimientos(opcion: elegida).id("procedimientos")
                         }
@@ -93,6 +106,8 @@ struct RutaView: View {
                 .help("Invertir origen y destino")
                 CampoAeropuerto(titulo: "Hasta", texto: $ruta.destino, nombre: ruta.nombreAeropuerto(ruta.destino, indice: nav.indice), derecha: true)
             }
+            .marcaTutorial("aeropuertos")
+            VStack(alignment: .leading, spacing: 12) {
             Picker("Avión", selection: Binding(get: { ruta.avion.id }, set: { id in
                 if let a = AircraftProfile.named(id) { ruta.avion = a }
             })) {
@@ -105,6 +120,8 @@ struct RutaView: View {
                 crucero(ruta: ruta).cajita()
                 carga(ruta: ruta).cajita()
             }
+            }
+            .marcaTutorial("avion")
             if !ruta.pistasOrigen.isEmpty || !ruta.pistasDestino.isEmpty {
                 HStack(alignment: .top, spacing: 10) {
                     selectorPista("Pista de salida", seleccion: $ruta.pistaSalida, pistas: ruta.pistasOrigen)
@@ -122,6 +139,7 @@ struct RutaView: View {
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
             .disabled(ruta.calculando || nav.indice == nil)
+            .marcaTutorial("buscar")
         }
         .tarjeta()
     }
@@ -325,12 +343,20 @@ private struct TarjetaPlan: View {
         var id: String { nombre }
     }
 
+    private static let explicacion = [
+        "Viaje": "Lo que se quema de pista a pista.",
+        "Reserva": "Para volar 30 minutos más si hace falta esperar.",
+        "Alternativo": "Para ir al aeropuerto alternativo si no podés aterrizar.",
+        "Contingencia": "Un 5 % extra por si el viento o la ruta cambian.",
+        "Rodaje": "Lo que se usa en tierra antes de despegar.",
+    ]
+
     private var partes: [Parte] {
         var r = [
             Parte(nombre: "Viaje", kg: plan.fuel.tripKg, color: .accentColor),
-            Parte(nombre: "Reserva (\(Int(plan.aircraft.finalReserveMinutes)) min)", kg: plan.fuel.finalReserveKg, color: .indigo),
+            Parte(nombre: "Reserva", kg: plan.fuel.finalReserveKg, color: .indigo),
             Parte(nombre: "Alternativo", kg: plan.fuel.alternateKg, color: Color(white: 0.56)),
-            Parte(nombre: "Contingencia 5 %", kg: plan.fuel.contingencyKg, color: Color(white: 0.76)),
+            Parte(nombre: "Contingencia", kg: plan.fuel.contingencyKg, color: Color(white: 0.76)),
             Parte(nombre: "Rodaje", kg: plan.fuel.taxiKg, color: Color(white: 0.76)),
         ]
         if plan.fuel.extraKg > 0 { r.append(Parte(nombre: "Extra", kg: plan.fuel.extraKg, color: Color(white: 0.76))) }
@@ -428,7 +454,7 @@ private struct TarjetaPlan: View {
                     }
                     .font(.system(size: 11))
                     .lineLimit(1)
-                    .help(Peso.equivalente(kg: p.kg, unidad: unidad))
+                    .help((Self.explicacion[p.nombre].map { "\($0) " } ?? "") + Peso.equivalente(kg: p.kg, unidad: unidad))
                 }
             }
             Text(plan.windComponentKt == 0

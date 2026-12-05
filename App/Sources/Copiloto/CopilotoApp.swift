@@ -8,6 +8,7 @@ struct CopilotoApp: App {
     @State private var nav = NavegacionModel()
     @State private var ruta = RutaModel()
     @State private var enVivo = EnVivoModel()
+    @State private var tutorial = TutorialModel()
     @AppStorage("tema") private var tema: Tema = .sistema
 
     var body: some Scene {
@@ -17,10 +18,17 @@ struct CopilotoApp: App {
                 .environment(nav)
                 .environment(ruta)
                 .environment(enVivo)
+                .environment(tutorial)
                 .preferredColorScheme(tema.colorScheme)
                 .frame(minWidth: 1100, minHeight: 700)
         }
         .defaultSize(width: 1440, height: 900)
+        .commands {
+            CommandGroup(replacing: .help) {
+                Button("Cómo usar Copiloto") { tutorial.empezar() }
+                    .keyboardShortcut("?", modifiers: .command)
+            }
+        }
     }
 }
 
