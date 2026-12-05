@@ -23,6 +23,7 @@ async function main(): Promise<number> {
   let respuesta = "";
   let costo: number | undefined;
   let error: string | undefined;
+  let detalle: string[] = [];
 
   const consulta = query({
     prompt: "Decí hola y confirmá que estás listo para ayudar a planificar un vuelo de Aeroparque a Córdoba.",
@@ -44,6 +45,12 @@ async function main(): Promise<number> {
       error = mensaje.error;
     } else if (mensaje.type === "result") {
       costo = mensaje.total_cost_usd;
+      detalle = Object.entries(mensaje.modelUsage).map(
+        ([nombre, u]) =>
+          `${nombre}: entrada ${u.inputTokens}, salida ${u.outputTokens}, ` +
+          `caché escrita ${u.cacheCreationInputTokens}, caché leída ${u.cacheReadInputTokens}, ` +
+          `US$${u.costUSD.toFixed(4)}`,
+      );
       if (mensaje.subtype === "success") {
         respuesta = mensaje.result;
       } else {
@@ -71,6 +78,7 @@ async function main(): Promise<number> {
   if (costo !== undefined) {
     console.log(`✓ Costo estimado de esta prueba: US$${costo.toFixed(4)}`);
   }
+  for (const linea of detalle) console.log(`  · ${linea}`);
   console.log("\nPrueba de IA: OK");
   return 0;
 }
