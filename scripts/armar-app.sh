@@ -16,7 +16,7 @@ echo "Compilando Copiloto (release)…"
 swift build --package-path "$RAIZ/App" -c release
 BINARIO="$(swift build --package-path "$RAIZ/App" -c release --show-bin-path)/Copiloto"
 
-echo "Armando $APP…"
+echo "Armando ${APP}…"
 if [ -d "$APP" ]; then
   rm -r "$APP"
 fi
@@ -48,7 +48,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-echo "Firmando (ad hoc, para esta Mac)…"
+echo "Firmando (ad hoc, para esta Mac)"
 codesign --force --sign - "$APP"
 
 echo ""
