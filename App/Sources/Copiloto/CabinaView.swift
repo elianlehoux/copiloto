@@ -32,11 +32,6 @@ struct CabinaView: View {
     @Environment(RutaModel.self) private var ruta
     @Environment(EnVivoModel.self) private var enVivo
 
-    private func avionEnPerfil(_ plan: FlightPlanResult) -> (distanciaNm: Double, alturaFt: Double)? {
-        guard let avance = enVivo.avance(en: ruta.rutaElegida), let p = enVivo.posicion else { return nil }
-        return (plan.distanceNm - avance.remainingNm, p.altitudeFt)
-    }
-
     private var centro: some View {
         ZStack(alignment: .topLeading) {
             MapaView(capas: capas)
@@ -46,13 +41,11 @@ struct CabinaView: View {
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .topTrailing)
                 .padding(.trailing, 44)
-            if let avance = enVivo.avance(en: ruta.rutaElegida), let p = enVivo.posicion {
-                AvanceView(avance: avance, posicion: p, plan: ruta.plan)
-                    .padding(.top, 60)
-                    .frame(maxWidth: .infinity, alignment: .top)
-            }
+            AvanceEnVivo()
+                .padding(.top, 60)
+                .frame(maxWidth: .infinity, alignment: .top)
             if capas.ruta, let plan = ruta.plan {
-                PerfilView(plan: plan, avion: avionEnPerfil(plan))
+                PerfilView(plan: plan, conAvion: true)
                     .frame(height: 150)
                     .padding(.leading, 12)
                     .padding(.trailing, 70)
@@ -159,6 +152,18 @@ private struct EstadoXPlane: View {
 }
 
 /// Próximo punto y cuánto falta, arriba del mapa, mientras volás.
+/// Lo único que cambia cada segundo con X-Plane: va aparte para no redibujar toda la ventana.
+private struct AvanceEnVivo: View {
+    @Environment(EnVivoModel.self) private var enVivo
+    @Environment(RutaModel.self) private var ruta
+
+    var body: some View {
+        if let avance = enVivo.avance(en: ruta.rutaElegida), let p = enVivo.posicion {
+            AvanceView(avance: avance, posicion: p, plan: ruta.plan)
+        }
+    }
+}
+
 private struct AvanceView: View {
     let avance: RouteProgress
     let posicion: AircraftPosition

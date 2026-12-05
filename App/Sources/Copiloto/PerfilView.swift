@@ -6,8 +6,8 @@ import SwiftUI
 /// Las restricciones de la salida y la llegada van en violeta.
 struct PerfilView: View {
     let plan: FlightPlanResult
-    /// Dónde va el avión ahora (NM desde la salida y altura), si X-Plane está conectado.
-    var avion: (distanciaNm: Double, alturaFt: Double)? = nil
+    /// Dibuja encima el avión de X-Plane (aparte del gráfico, para no rehacerlo cada segundo).
+    var conAvion = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -79,10 +79,9 @@ struct PerfilView: View {
             ForEach(marcas, id: \.offset) { i, p in
                 MarcaPerfil(punto: p, conNombre: conNombre.contains(i))
             }
-            if let avion {
-                PointMark(x: .value("Distancia", min(max(0, avion.distanciaNm), plan.distanceNm)), y: .value("Altitud", avion.alturaFt))
-                    .symbol { Image(systemName: "airplane").font(.system(size: 13, weight: .bold)).foregroundStyle(.orange) }
-            }
+        }
+        .chartOverlay { proxy in
+            if conAvion { AvionEnPerfil(proxy: proxy, plan: plan, techo: techo) }
         }
         .chartYScale(domain: 0...techo)
         .chartXScale(domain: 0...max(1, plan.distanceNm))
@@ -104,6 +103,30 @@ struct PerfilView: View {
                 }
             }
         }
+    }
+}
+
+/// El avión sobre el perfil. Solo esta vista mira a X-Plane, así el gráfico queda quieto.
+private struct AvionEnPerfil: View {
+    let proxy: ChartProxy
+    let plan: FlightPlanResult
+    let techo: Double
+    @Environment(EnVivoModel.self) private var enVivo
+    @Environment(RutaModel.self) private var ruta
+
+    var body: some View {
+        GeometryReader { geo in
+            if let marco = proxy.plotFrame, let avance = enVivo.avance(en: ruta.rutaElegida), let p = enVivo.posicion,
+               let punto = proxy.position(for: (x: min(max(0, plan.distanceNm - avance.remainingNm), plan.distanceNm),
+                                                y: min(max(0, p.altitudeFt), techo))) {
+                let origen = geo[marco].origin
+                Image(systemName: "airplane")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.orange)
+                    .position(x: origen.x + punto.x, y: origen.y + punto.y)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
