@@ -20,6 +20,10 @@ final class EnVivoModel {
     private(set) var posicion: AircraftPosition?
     private var tarea: Task<Void, Never>?
 
+    /// Solo se avisa a las vistas si de verdad cambió (cada aviso redibuja).
+    private func poner(_ e: Estado) { if estado != e { estado = e } }
+    private func poner(_ p: AircraftPosition?) { if posicion != p { posicion = p } }
+
     var conectado: Bool { if case .conectado = estado { return true } else { return false } }
 
     func empezar() {
@@ -34,27 +38,27 @@ final class EnVivoModel {
                     if version == nil {
                         let caps = try await api.capabilities()
                         version = caps.bestVersion
-                        self?.estado = .conectado("X-Plane \(caps.xplaneVersion ?? "12")")
+                        self?.poner(.conectado("X-Plane \(caps.xplaneVersion ?? "12")"))
                     }
                     guard let version else { throw XPlaneError.unexpectedResponse("sin versión de API") }
                     let (p, nuevos) = try await api.aircraftPosition(version: version, ids: ids)
                     ids = nuevos
-                    self?.posicion = p
+                    self?.poner(p)
                     espera = 1
                 } catch let error as XPlaneError {
-                    self?.posicion = nil
+                    self?.poner(nil)
                     version = nil
                     ids = nil
                     switch error {
-                    case .notRunning: self?.estado = .buscando
-                    case .incomingTrafficDisabled: self?.estado = .sinPermiso
-                    default: self?.estado = .error(String(describing: error))
+                    case .notRunning: self?.poner(.buscando)
+                    case .incomingTrafficDisabled: self?.poner(.sinPermiso)
+                    default: self?.poner(.error(String(describing: error)))
                     }
                 } catch {
-                    self?.posicion = nil
+                    self?.poner(nil)
                     version = nil
                     ids = nil
-                    self?.estado = .error(error.localizedDescription)
+                    self?.poner(.error(error.localizedDescription))
                 }
                 try? await Task.sleep(for: .seconds(espera))
             }

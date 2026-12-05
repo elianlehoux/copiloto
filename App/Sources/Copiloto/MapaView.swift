@@ -7,19 +7,32 @@ import SwiftUI
 /// la ruta de ejemplo y el avión en vivo.
 struct MapaView: View {
     let capas: Capas
-    @Environment(PruebasModel.self) private var pruebas
-    @Environment(EnVivoModel.self) private var enVivo
     @Environment(NavegacionModel.self) private var nav
     @Environment(RutaModel.self) private var ruta
+    /// Lo que cambia mientras se mueve el mapa: solo lo lee el avión, así el resto no se redibuja.
+    @State private var camara = CamaraMapa()
 
     var body: some View {
         @Bindable var nav = nav
-        Map(position: $nav.camara) {
+        MapReader { proxy in
+            mapa(posicion: $nav.camara)
+                .onMapCameraChange(frequency: .continuous) { contexto in
+                    camara.cambios &+= 1
+                    camara.rumbo = contexto.camera.heading
+                }
+                .overlay {
+                    if capas.avion { AvionSobreMapa(proxy: proxy, camara: camara) }
+                }
+        }
+    }
+
+    private func mapa(posicion: Binding<MapCameraPosition>) -> some View {
+        Map(position: posicion) {
             if capas.aerovias {
-                ForEach(nav.aerovias) { tramo in
-                    MapPolyline(coordinates: [tramo.fromCoordinate.cl, tramo.toCoordinate.cl])
-                        .stroke(tramo.isHigh ? Color.teal.opacity(0.55) : Color.indigo.opacity(0.45),
-                                style: StrokeStyle(lineWidth: 1, dash: tramo.isHigh ? [] : [4, 3]))
+                ForEach(nav.aerovias) { linea in
+                    MapPolyline(coordinates: linea.coordinates.map(\.cl))
+                        .stroke(linea.isHigh ? Color.teal.opacity(0.55) : Color.indigo.opacity(0.45),
+                                style: StrokeStyle(lineWidth: 1, dash: linea.isHigh ? [] : [4, 3]))
                 }
             }
             if capas.ruta {
@@ -69,15 +82,6 @@ struct MapaView: View {
                 }
                 .annotationTitles(.hidden)
             }
-            if capas.avion, let posicion = enVivo.posicion ?? pruebas.posicion {
-                Annotation("Tu avión", coordinate: .init(latitude: posicion.latitude, longitude: posicion.longitude), anchor: .center) {
-                    Image(systemName: "airplane")
-                        .font(.title)
-                        .foregroundStyle(.orange)
-                        .rotationEffect(.degrees(posicion.headingTrue - 90))
-                        .shadow(radius: 2)
-                }
-            }
         }
         .mapStyle(capas.relieve
                   ? .hybrid(elevation: .realistic)
@@ -114,6 +118,40 @@ struct MapaView: View {
         case .ndb, .dme: return span < 3
         case .fix, .terminalFix: return span < 1.5
         }
+    }
+}
+
+/// Cuántas veces se movió el mapa y hacia dónde mira. Es una clase aparte para que
+/// moverlo solo redibuje el avión y no todas las figuras del mapa.
+@MainActor
+@Observable
+final class CamaraMapa {
+    var cambios = 0
+    var rumbo = 0.0
+}
+
+/// El avión en vivo, dibujado encima del mapa (no adentro): se mueve cada segundo
+/// sin que el mapa tenga que rehacer aerovías, puntos y ruta.
+struct AvionSobreMapa: View {
+    let proxy: MapProxy
+    let camara: CamaraMapa
+    @Environment(EnVivoModel.self) private var enVivo
+    @Environment(PruebasModel.self) private var pruebas
+
+    var body: some View {
+        let _ = camara.cambios
+        GeometryReader { _ in
+            if let p = enVivo.posicion ?? pruebas.posicion,
+               let punto = proxy.convert(CLLocationCoordinate2D(latitude: p.latitude, longitude: p.longitude), to: .local) {
+                Image(systemName: "airplane")
+                    .font(.title)
+                    .foregroundStyle(.orange)
+                    .rotationEffect(.degrees(p.headingTrue - camara.rumbo - 90))
+                    .shadow(radius: 2)
+                    .position(punto)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 

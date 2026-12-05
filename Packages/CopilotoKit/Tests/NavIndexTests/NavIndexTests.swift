@@ -136,3 +136,35 @@ struct NavIndexTests {
         #expect(NavIndex.searchTokens("Córdoba, Ing. Taravella") == ["cordoba", "ing", "taravella"])
     }
 }
+
+@Suite("Aerovías unidas para el mapa")
+struct AirwayChainTests {
+    func tramo(_ id: Int, _ a: (Double, Double), _ b: (Double, Double), alta: Bool = true) -> AirwayLine {
+        AirwayLine(id: id, names: ["UA\(id)"], from: "A\(id)", to: "B\(id)",
+                   fromCoordinate: Coordinate(latitude: a.0, longitude: a.1), toCoordinate: Coordinate(latitude: b.0, longitude: b.1),
+                   isHigh: alta, baseFL: 245, topFL: 460)
+    }
+
+    @Test func uneTramosSeguidos() {
+        // Una línea de 4 tramos (cargados desordenados y dados vuelta) y un cruce en (0, 2).
+        let tramos = [
+            tramo(1, (0, 2), (0, 1)), tramo(2, (0, 0), (0, 1)), tramo(3, (0, 2), (0, 3)), tramo(4, (0, 3), (0, 4)),
+            tramo(5, (1, 2), (0, 2)),
+            tramo(6, (5, 5), (5, 6), alta: false),
+        ]
+        let cadenas = AirwayChains.stitch(tramos)
+        // Cada tramo aparece una sola vez: puntos - 1 por cadena suma los 6 tramos.
+        #expect(cadenas.reduce(0) { $0 + $1.coordinates.count - 1 } == 6)
+        #expect(cadenas.count <= 3)
+        #expect(cadenas.filter { !$0.isHigh }.count == 1)
+        #expect(Set(cadenas.map(\.id)).count == cadenas.count)
+    }
+
+    @Test func cierraLosCiclos() {
+        let cuadrado = [tramo(1, (0, 0), (0, 1)), tramo(2, (0, 1), (1, 1)), tramo(3, (1, 1), (1, 0)), tramo(4, (1, 0), (0, 0))]
+        let cadenas = AirwayChains.stitch(cuadrado)
+        #expect(cadenas.count == 1)
+        #expect(cadenas[0].coordinates.count == 5)
+        #expect(cadenas[0].coordinates.first == cadenas[0].coordinates.last)
+    }
+}

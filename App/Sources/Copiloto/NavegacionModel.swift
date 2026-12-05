@@ -22,7 +22,8 @@ final class NavegacionModel {
     // Mapa
     var camara: MapCameraPosition = .region(RutaDemo.region)
     private(set) var puntos: [NavPoint] = []
-    private(set) var aerovias: [AirwayLine] = []
+    /// Aerovías de la zona, unidas en líneas largas (pocas figuras en el mapa).
+    private(set) var aerovias: [AirwayChain] = []
     private(set) var regionVisible: MKCoordinateRegion = RutaDemo.region
     private var tareaMapa: Task<Void, Never>?
 
@@ -154,7 +155,7 @@ final class NavegacionModel {
                 latitudeDelta: region.span.latitudeDelta * 1.3,
                 longitudeDelta: region.span.longitudeDelta * 1.3
             )
-            let resultado = await Task.detached(priority: .userInitiated) { () -> ([NavPoint], [AirwayLine]) in
+            let resultado = await Task.detached(priority: .userInitiated) { () -> ([NavPoint], [AirwayChain]) in
                 var puntos: [NavPoint] = []
                 for grupo in filtro.grupos {
                     puntos += (try? indice.points(in: caja, kinds: grupo.tipos, minRank: grupo.rangoMinimo, limit: grupo.limite)) ?? []
@@ -165,11 +166,12 @@ final class NavegacionModel {
                 if let soloAltas = filtro.aerovias {
                     lineas = (try? indice.airways(in: caja, high: soloAltas ? true : nil, limit: 900)) ?? []
                 }
-                return (puntos, lineas)
+                return (puntos, AirwayChains.stitch(lineas))
             }.value
             guard !Task.isCancelled else { return }
-            puntos = resultado.0
-            aerovias = resultado.1
+            // Solo se reemplaza si cambió: cada cambio obliga al mapa a redibujar todo.
+            if puntos != resultado.0 { puntos = resultado.0 }
+            if aerovias != resultado.1 { aerovias = resultado.1 }
         }
     }
 

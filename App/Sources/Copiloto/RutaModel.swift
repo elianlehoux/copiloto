@@ -91,10 +91,23 @@ final class RutaModel {
     var cargaEfectivaKg: Double { cargaKg ?? avion.typicalPayloadKg }
     var cargaMaximaKg: Double { avion.maxZeroFuelKg - avion.operatingEmptyKg }
 
-    /// El plan de la ruta elegida. Es un cálculo de microsegundos: se rehace con cada cambio.
+    /// El plan de la ruta elegida. Se recalcula solo cuando cambia algo que lo afecta:
+    /// las vistas lo piden muchas veces por segundo (con X-Plane conectado, cada segundo).
     var plan: FlightPlanResult? {
         guard let r = rutaElegida else { return nil }
-        return FlightPlanCalculator.calculate(FlightPlanInput(
+        var h = Hasher()
+        h.combine(r.id)
+        h.combine(avion)
+        h.combine(elevacionOrigen)
+        h.combine(elevacionDestino)
+        h.combine(nivelManual)
+        h.combine(cargaKg)
+        h.combine(alternativo)
+        h.combine(vientosAltura)
+        h.combine(mora == nil)
+        let clave = h.finalize()
+        if let guardado = planGuardado, guardado.clave == clave { return guardado.plan }
+        let nuevo = FlightPlanCalculator.calculate(FlightPlanInput(
             aircraft: avion, route: r,
             originElevationFt: elevacionOrigen, destinationElevationFt: elevacionDestino,
             cruiseFt: nivelManual.map { $0 * 100 }, payloadKg: cargaKg, alternate: alternativo,
@@ -103,7 +116,10 @@ final class RutaModel {
                 grid.profile(along: r.fullPath.map(\.coordinate)).map { TerrainSample(distanceNm: $0.distanceNm, minimumSafeFt: $0.feet) }
             } ?? []
         ))
+        planGuardado = (clave, nuevo)
+        return nuevo
     }
+    @ObservationIgnored private var planGuardado: (clave: Int, plan: FlightPlanResult)?
 
     /// Pista de llegada y aproximación para la ruta elegida.
     var llegada: (pista: String?, aproximacion: Procedure?) {
