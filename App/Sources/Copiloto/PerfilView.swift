@@ -20,6 +20,11 @@ struct PerfilView: View {
                     .foregroundStyle(.secondary)
             }
             grafico
+            if !plan.minimumSafe.isEmpty {
+                Text("En gris, la altura mínima segura de la zona (MORA): en crucero hay que ir por encima.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(10)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
@@ -46,11 +51,28 @@ struct PerfilView: View {
         return Set(elegidos.map(\.0))
     }
 
+    /// Solo los cambios de MORA (y el final), para dibujar escalones con pocas marcas.
+    static func escalones(_ muestras: [TerrainSample], hasta fin: Double) -> [TerrainSample] {
+        var r: [TerrainSample] = []
+        for m in muestras where r.last?.minimumSafeFt != m.minimumSafeFt {
+            r.append(TerrainSample(distanceNm: min(m.distanceNm, fin), minimumSafeFt: m.minimumSafeFt))
+        }
+        if let ultimo = r.last, ultimo.distanceNm < fin {
+            r.append(TerrainSample(distanceNm: fin, minimumSafeFt: muestras.last?.minimumSafeFt ?? ultimo.minimumSafeFt))
+        }
+        return r
+    }
+
     private var grafico: some View {
         let linea = Array(plan.profile.enumerated())
         let marcas = plan.profile.enumerated().filter { $0.element.kind != .bend }
         let conNombre = Self.etiquetasVisibles(plan.profile, separacionNm: plan.distanceNm / 30)
+        let terreno = Self.escalones(plan.minimumSafe, hasta: plan.distanceNm)
+        let techo = max(Double(plan.geometry.cruiseFt) * 1.3 + 500, Double(terreno.map(\.minimumSafeFt).max() ?? 0) * 1.15)
         return Chart {
+            ForEach(terreno, id: \.distanceNm) { t in
+                TerrenoPerfil(muestra: t)
+            }
             ForEach(linea, id: \.offset) { _, p in
                 TramoPerfil(punto: p)
             }
@@ -62,7 +84,7 @@ struct PerfilView: View {
                     .symbol { Image(systemName: "airplane").font(.system(size: 13, weight: .bold)).foregroundStyle(.orange) }
             }
         }
-        .chartYScale(domain: 0...(Double(plan.geometry.cruiseFt) * 1.3 + 500))
+        .chartYScale(domain: 0...techo)
         .chartXScale(domain: 0...max(1, plan.distanceNm))
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 6)) { value in
@@ -90,14 +112,29 @@ private struct TramoPerfil: ChartContent {
     let punto: ProfilePoint
 
     var body: some ChartContent {
-        AreaMark(x: .value("Distancia", punto.distanceNm), y: .value("Altitud", punto.altitudeFt))
+        AreaMark(x: .value("Distancia", punto.distanceNm), y: .value("Altitud", punto.altitudeFt), series: .value("Serie", "plan"))
             .foregroundStyle(LinearGradient(colors: [Color.accentColor.opacity(0.35), Color.accentColor.opacity(0.04)],
                                             startPoint: .top, endPoint: .bottom))
             .interpolationMethod(.linear)
-        LineMark(x: .value("Distancia", punto.distanceNm), y: .value("Altitud", punto.altitudeFt))
+        LineMark(x: .value("Distancia", punto.distanceNm), y: .value("Altitud", punto.altitudeFt), series: .value("Serie", "plan"))
             .foregroundStyle(Color.accentColor)
             .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             .interpolationMethod(.linear)
+    }
+}
+
+/// Altura mínima segura (MORA) en escalones grises, detrás del perfil.
+private struct TerrenoPerfil: ChartContent {
+    let muestra: TerrainSample
+
+    var body: some ChartContent {
+        AreaMark(x: .value("Distancia", muestra.distanceNm), y: .value("Altitud", muestra.minimumSafeFt), series: .value("Serie", "terreno"))
+            .foregroundStyle(Color.gray.opacity(0.22))
+            .interpolationMethod(.stepEnd)
+        LineMark(x: .value("Distancia", muestra.distanceNm), y: .value("Altitud", muestra.minimumSafeFt), series: .value("Serie", "terreno"))
+            .foregroundStyle(Color.gray.opacity(0.6))
+            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            .interpolationMethod(.stepEnd)
     }
 }
 

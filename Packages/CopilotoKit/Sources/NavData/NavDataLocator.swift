@@ -24,6 +24,8 @@ public struct NavDataSource: Hashable, Sendable {
     public var fixFile: URL { folder.appendingPathComponent("earth_fix.dat") }
     public var airwayFile: URL { folder.appendingPathComponent("earth_awy.dat") }
     public var navaidFile: URL { folder.appendingPathComponent("earth_nav.dat") }
+    /// Alturas mínimas por cuadro de 1° (Grid MORA).
+    public var moraFile: URL { folder.appendingPathComponent("earth_mora.dat") }
     public var cifpFolder: URL { folder.appendingPathComponent("CIFP", isDirectory: true) }
 
     public func cifpFile(icao: String) -> URL {

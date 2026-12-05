@@ -79,6 +79,8 @@ final class RutaModel {
 
     private var planificador: RoutePlanner?
     private var planificadorDe: ObjectIdentifier?
+    /// Altura mínima segura por cuadro de 1° (de `earth_mora.dat`); se lee una vez.
+    private var mora: MoraGrid?
     private var pruebaHecha = false
 
     var rutaElegida: RouteOption? { opciones.indices.contains(elegida) ? opciones[elegida] : nil }
@@ -96,7 +98,10 @@ final class RutaModel {
             aircraft: avion, route: r,
             originElevationFt: elevacionOrigen, destinationElevationFt: elevacionDestino,
             cruiseFt: nivelManual.map { $0 * 100 }, payloadKg: cargaKg, alternate: alternativo,
-            windComponentKt: WindComponent.along(path: r.waypoints, winds: vientosAltura)
+            windComponentKt: WindComponent.along(path: r.waypoints, winds: vientosAltura),
+            minimumSafe: mora.map { grid in
+                grid.profile(along: r.fullPath.map(\.coordinate)).map { TerrainSample(distanceNm: $0.distanceNm, minimumSafeFt: $0.feet) }
+            } ?? []
         ))
     }
 
@@ -294,11 +299,13 @@ final class RutaModel {
         let vientos = vientos
         let avionElegido = avion
         let nivelElegido = nivelManual
+        let moraCargada = mora
 
         Task {
             do {
                 let r = try await Task.detached(priority: .userInitiated) { () async throws -> Resultado in
                     let source = try NavDataLocator.locate(xplaneRoot: carpeta)
+                    let mora = moraCargada ?? (try? MoraParser.parse(contentsOf: source.moraFile))
                     let plan = try existente ?? RoutePlanner(
                         index: indice,
                         graph: AirwayGraph.load(from: indice),
@@ -357,7 +364,7 @@ final class RutaModel {
                         }
                     }
                     return Resultado(
-                        planificador: plan, origen: o, destino: d, opciones: opciones,
+                        planificador: plan, mora: mora, origen: o, destino: d, opciones: opciones,
                         pistasOrigen: Self.pistas(de: o, en: indice),
                         pistasDestino: Self.pistas(de: d, en: indice),
                         elevacionOrigen: aptO?.elevationFt ?? 0,
@@ -373,6 +380,7 @@ final class RutaModel {
                     )
                 }.value
                 planificador = r.planificador
+                mora = r.mora
                 planificadorDe = id
                 origen = r.origen
                 destino = r.destino
@@ -423,6 +431,7 @@ final class RutaModel {
 
     private struct Resultado: Sendable {
         var planificador: RoutePlanner
+        var mora: MoraGrid?
         var origen: String
         var destino: String
         var opciones: [RouteOption]

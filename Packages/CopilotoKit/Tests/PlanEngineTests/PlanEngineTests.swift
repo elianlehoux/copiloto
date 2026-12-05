@@ -274,6 +274,21 @@ struct ProfileRestrictionTests {
         #expect(conLimites.profile.first?.altitudeFt == 18 && conLimites.profile.last?.altitudeFt == 1_604)
     }
 
+    @Test func avisaSiElCruceroQuedaDebajoDeLaMORA() {
+        let base = plan(rutaNoroeste)
+        let mitad = base.distanceNm / 2
+        let alto = FlightPlanCalculator.calculate(FlightPlanInput(
+            aircraft: .boeing738, path: rutaNoroeste, originElevationFt: 18, destinationElevationFt: 1_604,
+            minimumSafe: [TerrainSample(distanceNm: 5, minimumSafeFt: 60_000), // en el ascenso: no cuenta
+                          TerrainSample(distanceNm: mitad, minimumSafeFt: base.geometry.cruiseFt + 1_500)]))
+        #expect(alto.warnings.contains { $0.contains("altura mínima segura") && $0.contains("\(Int(mitad)) NM") })
+        #expect(alto.minimumSafe.count == 2)
+        let bajo = FlightPlanCalculator.calculate(FlightPlanInput(
+            aircraft: .boeing738, path: rutaNoroeste, originElevationFt: 18, destinationElevationFt: 1_604,
+            minimumSafe: [TerrainSample(distanceNm: mitad, minimumSafeFt: 9_000)]))
+        #expect(!bajo.warnings.contains { $0.contains("altura mínima segura") })
+    }
+
     @Test func oMasAvisaSiNoLlega() throws {
         let p = plan(ruta(["AAAAA": try #require(Restriction(altitude: .atOrAbove(.flightLevel(200)), speedKt: nil))]))
         let a = try #require(p.profile.first { $0.label == "AAAAA" })

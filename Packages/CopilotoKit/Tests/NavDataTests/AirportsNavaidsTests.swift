@@ -140,3 +140,38 @@ struct AirportTests {
         #expect(abs(d - 348) < 5)
     }
 }
+
+@Suite("earth_mora.dat")
+struct MoraTests {
+    // Datos inventados: dos filas de 30 cuadros, la segunda cruza el antimeridiano.
+    let texto = """
+    I
+    1150 Version - inventado para pruebas
+
+    -33 -070 \((0..<30).map { $0 == 1 ? "200" : "045" }.joined(separator: " "))
+    -34 170 \((0..<30).map { $0 == 12 ? "010" : "000" }.joined(separator: " "))
+    99
+    """
+
+    @Test func esquinaSuroeste() {
+        let g = MoraParser.parse(Data(texto.utf8))
+        // -33 -069 → cuadro de 33°S a 32°S y de 69°W a 68°W.
+        #expect(g.feet(at: Coordinate(latitude: -32.5, longitude: -68.5)) == 20_000)
+        #expect(g.feet(at: Coordinate(latitude: -32.5, longitude: -69.5)) == 4_500)
+        #expect(g.feet(at: Coordinate(latitude: -33.5, longitude: -68.5)) == nil)
+        // 170 + 12 = 182 → -178; los ceros no se guardan.
+        #expect(g.feet(at: Coordinate(latitude: -33.5, longitude: -177.5)) == 1_000)
+        #expect(g.count == 31)
+    }
+
+    @Test func perfilALoLargoDeLaRuta() throws {
+        let g = MoraParser.parse(Data(texto.utf8))
+        let ruta = [Coordinate(latitude: -32.5, longitude: -69.9), Coordinate(latitude: -32.5, longitude: -67.1)]
+        let p = g.profile(along: ruta, stepNm: 5)
+        #expect(p.first?.distanceNm == 0)
+        #expect(p.map(\.distanceNm) == p.map(\.distanceNm).sorted())
+        #expect(p.map(\.feet).max() == 20_000)
+        #expect(p.first?.feet == 4_500 && p.last?.feet == 4_500)
+        #expect(try #require(p.last?.distanceNm) > 140)
+    }
+}

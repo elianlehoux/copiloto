@@ -271,6 +271,15 @@ func runRoute(_ args: [String]) async -> Int32 {
                 originElevationFt: o?.elevationFt ?? 0, destinationElevationFt: d?.elevationFt ?? 0,
                 cruiseFt: option("--nivel", in: args).flatMap(Int.init).map { $0 * 100 },
                 payloadKg: option("--carga", in: args).flatMap(Double.init), alternate: alt)
+            if let grid = try? MoraParser.parse(contentsOf: source.moraFile) {
+                input.minimumSafe = grid.profile(along: best.fullPath.map(\.coordinate))
+                    .map { TerrainSample(distanceNm: $0.distanceNm, minimumSafeFt: $0.feet) }
+                if let max = input.minimumSafe.max(by: { $0.minimumSafeFt < $1.minimumSafeFt }) {
+                    print("\n✓ MORA (\(format(grid.count)) cuadros): máxima en la ruta \(FlightPlanCalculator.thousands(max.minimumSafeFt)) ft a \(Int(max.distanceNm)) NM de la salida")
+                }
+            } else {
+                print("\n⚠︎ No pude leer earth_mora.dat")
+            }
             if args.contains("--viento") {
                 let alt0 = FlightPlanCalculator.calculate(input).geometry.cruiseFt
                 let puntos = WindComponent.samplePoints(path: best.waypoints)

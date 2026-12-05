@@ -26,6 +26,17 @@ public enum FlightRules: String, Sendable {
     case ifr, vfr
 }
 
+/// Altura mínima segura (MORA) a una distancia de la salida.
+public struct TerrainSample: Hashable, Sendable {
+    public var distanceNm: Double
+    public var minimumSafeFt: Int
+
+    public init(distanceNm: Double, minimumSafeFt: Int) {
+        self.distanceNm = distanceNm
+        self.minimumSafeFt = minimumSafeFt
+    }
+}
+
 public struct FlightPlanInput: Sendable {
     public var aircraft: AircraftProfile
     /// Puntos de aeropuerto a aeropuerto, en orden.
@@ -40,10 +51,12 @@ public struct FlightPlanInput: Sendable {
     public var rules: FlightRules
     /// Viento promedio a lo largo de la ruta en crucero: positivo de cola, negativo de frente.
     public var windComponentKt: Double
+    /// Altura mínima segura a lo largo del recorrido (de `earth_mora.dat`), si se conoce.
+    public var minimumSafe: [TerrainSample]
 
     public init(aircraft: AircraftProfile, path: [RouteWaypoint], originElevationFt: Int, destinationElevationFt: Int,
                 cruiseFt: Int? = nil, payloadKg: Double? = nil, alternate: AlternateAirport? = nil,
-                extraFuelKg: Double = 0, rules: FlightRules = .ifr, windComponentKt: Double = 0) {
+                extraFuelKg: Double = 0, rules: FlightRules = .ifr, windComponentKt: Double = 0, minimumSafe: [TerrainSample] = []) {
         self.aircraft = aircraft
         self.path = path
         self.originElevationFt = originElevationFt
@@ -54,14 +67,15 @@ public struct FlightPlanInput: Sendable {
         self.extraFuelKg = extraFuelKg
         self.rules = rules
         self.windComponentKt = windComponentKt
+        self.minimumSafe = minimumSafe
     }
 
     public init(aircraft: AircraftProfile, route: RouteOption, originElevationFt: Int, destinationElevationFt: Int,
                 cruiseFt: Int? = nil, payloadKg: Double? = nil, alternate: AlternateAirport? = nil, extraFuelKg: Double = 0,
-                windComponentKt: Double = 0) {
+                windComponentKt: Double = 0, minimumSafe: [TerrainSample] = []) {
         self.init(aircraft: aircraft, path: route.fullPath, originElevationFt: originElevationFt,
                   destinationElevationFt: destinationElevationFt, cruiseFt: cruiseFt, payloadKg: payloadKg,
-                  alternate: alternate, extraFuelKg: extraFuelKg, windComponentKt: windComponentKt)
+                  alternate: alternate, extraFuelKg: extraFuelKg, windComponentKt: windComponentKt, minimumSafe: minimumSafe)
     }
 }
 
@@ -129,6 +143,8 @@ public struct FlightPlanResult: Sendable {
     public var windComponentKt: Double
     /// Avisos en castellano para mostrar tal cual (pesos pasados, combustible que no entra, etc.).
     public var warnings: [String]
+    /// Altura mínima segura a lo largo del recorrido, para dibujarla en el perfil.
+    public var minimumSafe: [TerrainSample] = []
 
     public var cruiseFL: Int { geometry.cruiseFt / 100 }
     /// Altura que pide el perfil a esa distancia de la salida (interpolada entre puntos).
@@ -223,6 +239,7 @@ public enum FlightPlanCalculator {
 
         let vertical = profile(path: input.path, geometry: geo, originElevationFt: e1, destinationElevationFt: e2)
         warnings += vertical.warnings
+        warnings += terrainWarnings(input.minimumSafe, geometry: geo, rules: input.rules, course: course)
 
         return FlightPlanResult(
             aircraft: ac, distanceNm: distance, trueCourse: course, suggestedCruiseFt: suggested,
@@ -231,8 +248,20 @@ public enum FlightPlanCalculator {
             fuel: fuel, weights: weights, alternate: input.alternate,
             profile: vertical.points,
             windComponentKt: wind,
-            warnings: warnings
+            warnings: warnings,
+            minimumSafe: input.minimumSafe
         )
+    }
+
+    // MARK: Terreno
+
+    /// Avisa si el crucero queda por debajo de la altura mínima segura (MORA) de la zona.
+    static func terrainWarnings(_ samples: [TerrainSample], geometry g: VerticalGeometry, rules: FlightRules, course: Double) -> [String] {
+        let cruise = samples.filter { $0.distanceNm >= g.climbNm && $0.distanceNm <= g.distanceNm - g.descentNm }
+        guard let worst = cruise.max(by: { $0.minimumSafeFt < $1.minimumSafeFt }), worst.minimumSafeFt > g.cruiseFt else { return [] }
+        let safe = validLevels(trueCourse: course, rules: rules, upToFt: 60_000).first { $0 >= worst.minimumSafeFt }
+        let level = safe.map { $0 >= 18_000 ? "FL\($0 / 100)" : "\(thousands($0)) ft" } ?? "más alto"
+        return ["A \(Int(worst.distanceNm)) NM de la salida la altura mínima segura es \(thousands(worst.minimumSafeFt)) ft (terreno alto) y el crucero va a \(thousands(g.cruiseFt)) ft: subí a \(level) o cambiá la ruta."]
     }
 
     // MARK: Nivel de crucero
