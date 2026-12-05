@@ -9,6 +9,7 @@ struct MapaView: View {
     let capas: Capas
     @Environment(PruebasModel.self) private var pruebas
     @Environment(NavegacionModel.self) private var nav
+    @Environment(RutaModel.self) private var ruta
 
     var body: some View {
         @Bindable var nav = nav
@@ -21,8 +22,23 @@ struct MapaView: View {
                 }
             }
             if capas.ruta {
-                MapPolyline(coordinates: RutaDemo.coordenadas, contourStyle: .geodesic)
-                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                // Alternativas en gris punteado y la elegida encima, con sus puntos.
+                ForEach(Array(ruta.opciones.enumerated()), id: \.element.id) { i, opcion in
+                    if i != ruta.elegida {
+                        MapPolyline(coordinates: opcion.waypoints.map(\.coordinate.cl), contourStyle: .geodesic)
+                            .stroke(Color.gray.opacity(0.75), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round, dash: [7, 5]))
+                    }
+                }
+                if let elegida = ruta.rutaElegida {
+                    MapPolyline(coordinates: elegida.waypoints.map(\.coordinate.cl), contourStyle: .geodesic)
+                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                    ForEach(Array(elegida.waypoints.enumerated()), id: \.offset) { i, wp in
+                        Annotation(wp.ident, coordinate: wp.coordinate.cl, anchor: .center) {
+                            PuntoDeRuta(ident: wp.ident, extremo: i == 0 || i == elegida.waypoints.count - 1)
+                        }
+                        .annotationTitles(.hidden)
+                    }
+                }
             }
             if let apt = nav.aeropuerto {
                 // Pistas del aeropuerto elegido, con su número en cada cabecera.
@@ -152,4 +168,28 @@ struct SimboloPunto: View {
 
 extension Coordinate {
     var cl: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
+}
+
+/// Punto de la ruta elegida: círculo con el nombre al lado.
+struct PuntoDeRuta: View {
+    let ident: String
+    let extremo: Bool
+
+    var body: some View {
+        let lado: CGFloat = extremo ? 12 : 9
+        Circle()
+            .fill(extremo ? Color.accentColor : Color.white)
+            .overlay(Circle().stroke(Color.accentColor, lineWidth: 2))
+            .frame(width: lado, height: lado)
+            .overlay(alignment: .leading) {
+                Text(ident)
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(Color.accentColor, in: Capsule())
+                    .fixedSize()
+                    .offset(x: lado + 4)
+            }
+    }
 }

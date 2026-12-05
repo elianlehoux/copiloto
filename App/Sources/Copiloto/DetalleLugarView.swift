@@ -5,6 +5,7 @@ import SwiftUI
 /// Ficha del lugar elegido en el mapa o en el buscador.
 struct DetalleLugarView: View {
     @Environment(NavegacionModel.self) private var nav
+    @Environment(RutaModel.self) private var ruta
     @AppStorage("unidadDistancia") private var unidad: UnidadDistancia = .metros
 
     var body: some View {
@@ -71,6 +72,18 @@ struct DetalleLugarView: View {
             }
             Text(String(format: "%@ · %@", Self.formatoLat(p.coordinate.latitude), Self.formatoLon(p.coordinate.longitude)))
                 .font(.caption).monospaced().foregroundStyle(.secondary)
+            if p.kind == .airport {
+                HStack {
+                    Button { ruta.salirDe(p.ident) } label: {
+                        Label("Salir de acá", systemImage: "airplane.departure")
+                    }
+                    Button { ruta.llegarA(p.ident) } label: {
+                        Label("Llegar acá", systemImage: "airplane.arrival")
+                    }
+                }
+                .controlSize(.small)
+                .padding(.top, 6)
+            }
         }
     }
 

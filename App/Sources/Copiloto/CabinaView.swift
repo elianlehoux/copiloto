@@ -15,16 +15,18 @@ struct Capas: Equatable {
 /// y a la derecha la ficha del lugar elegido (después ahí va el plan de vuelo) o las pruebas.
 struct CabinaView: View {
     enum PanelDerecho: String, CaseIterable, Identifiable {
+        case ruta = "Ruta"
         case lugar = "Lugar"
         case pruebas = "Pruebas"
         var id: String { rawValue }
     }
 
     @State private var capas = Capas()
-    @State private var panel: PanelDerecho = .lugar
+    @State private var panel: PanelDerecho = .ruta
     @AppStorage("tema") private var tema: Tema = .sistema
     @Environment(NavegacionModel.self) private var nav
     @Environment(PruebasModel.self) private var pruebas
+    @Environment(RutaModel.self) private var ruta
 
     var body: some View {
         HStack(spacing: 0) {
@@ -50,6 +52,7 @@ struct CabinaView: View {
                 .padding(10)
                 Divider()
                 switch panel {
+                case .ruta: RutaView()
                 case .lugar: DetalleLugarView()
                 case .pruebas: PruebasView()
                 }
@@ -57,7 +60,7 @@ struct CabinaView: View {
             .frame(width: 360)
         }
         .navigationTitle("Copiloto")
-        .navigationSubtitle("Fase 1 · mapa y búsqueda")
+        .navigationSubtitle("Fase 2 · rutas por aerovías")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Picker("Tema", selection: $tema) {
@@ -75,6 +78,12 @@ struct CabinaView: View {
         }
         .onChange(of: nav.seleccionado?.id) { _, nuevo in
             if nuevo != nil { panel = .lugar }
+        }
+        .onChange(of: ruta.pedidosDePanel) { _, _ in
+            panel = .ruta
+        }
+        .onChange(of: nav.estado) { _, _ in
+            ruta.calcularSiLoPideLaPrueba(nav: nav, carpeta: pruebas.carpetaXPlane)
         }
     }
 }

@@ -6,6 +6,7 @@ struct CopilotoApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var pruebas = PruebasModel()
     @State private var nav = NavegacionModel()
+    @State private var ruta = RutaModel()
     @AppStorage("tema") private var tema: Tema = .sistema
 
     var body: some Scene {
@@ -13,6 +14,7 @@ struct CopilotoApp: App {
             CabinaView()
                 .environment(pruebas)
                 .environment(nav)
+                .environment(ruta)
                 .preferredColorScheme(tema.colorScheme)
                 .frame(minWidth: 1100, minHeight: 700)
         }
