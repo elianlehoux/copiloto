@@ -57,8 +57,10 @@ public struct ProcedureLeg: Hashable, Sendable {
     public var speedLimit: Int?
     /// Ángulo vertical en grados (negativo en descenso).
     public var verticalAngle: Double?
+    /// Altitud de transición en pies, si el tramo la publica (suele venir en el primero).
+    public var transitionAltitudeFt: Int?
 
-    public init(sequence: Int, routeType: String, transition: String, fix: String?, fixRegion: String?, pathTerminator: String, waypointDescription: String, turnDirection: String?, recommendedNavaid: String?, magneticCourse: Double?, distanceOrTime: String?, altitude: AltitudeConstraint?, speedLimit: Int?, verticalAngle: Double?) {
+    public init(sequence: Int, routeType: String, transition: String, fix: String?, fixRegion: String?, pathTerminator: String, waypointDescription: String, turnDirection: String?, recommendedNavaid: String?, magneticCourse: Double?, distanceOrTime: String?, altitude: AltitudeConstraint?, speedLimit: Int?, verticalAngle: Double?, transitionAltitudeFt: Int? = nil) {
         self.sequence = sequence
         self.routeType = routeType
         self.transition = transition
@@ -73,6 +75,7 @@ public struct ProcedureLeg: Hashable, Sendable {
         self.altitude = altitude
         self.speedLimit = speedLimit
         self.verticalAngle = verticalAngle
+        self.transitionAltitudeFt = transitionAltitudeFt
     }
 }
 
@@ -152,6 +155,13 @@ public struct AirportProcedures: Sendable {
         self.runways = runways
         self.skippedLines = skippedLines
         self.skippedCount = skippedCount
+    }
+
+    /// Altitud de transición del aeropuerto (en Argentina, 3.000 ft): la más repetida en salidas y llegadas.
+    public var transitionAltitudeFt: Int? {
+        var count: [Int: Int] = [:]
+        for p in sids + stars + approaches { for leg in p.legs { if let ta = leg.transitionAltitudeFt, ta > 0 { count[ta, default: 0] += 1 } } }
+        return count.max { ($0.value, -$0.key) < ($1.value, -$1.key) }?.key
     }
 }
 
@@ -254,7 +264,8 @@ public enum CIFPParser {
             distanceOrTime: field(21).map(String.init),
             altitude: constraint(code: field(22).map(String.init) ?? "", first: first, second: second),
             speedLimit: field(27).flatMap { Int($0) },
-            verticalAngle: field(28).flatMap { Double($0) }.map { $0 / 100 }
+            verticalAngle: field(28).flatMap { Double($0) }.map { $0 / 100 },
+            transitionAltitudeFt: field(25).flatMap { Int($0) }
         )
         return (String(f[2]), leg)
     }

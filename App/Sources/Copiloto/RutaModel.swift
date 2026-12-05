@@ -41,6 +41,8 @@ final class RutaModel {
     private(set) var elevacionDestino = 0
     private(set) var alternativo: AlternateAirport?
     private(set) var procedimientosDestino: AirportProcedures?
+    /// Altitud de transición publicada en los procedimientos (en Argentina, 3.000 ft).
+    private(set) var altitudTransicion: Int?
     private(set) var metarOrigen: Metar?
     private(set) var metarDestino: Metar?
     /// Pistas elegidas por viento (si había viento como para elegir).
@@ -101,6 +103,24 @@ final class RutaModel {
         let pista = pistaLlegada ?? vientoLlegada?.runway
             ?? ProcedureChoice.arrivalRunway(in: procs, starRunways: rutaElegida?.star?.runways ?? [])
         return (pista, ProcedureChoice.bestApproach(in: procs, runway: pista))
+    }
+
+    /// Pista de salida: la elegida, la del viento o la primera de la salida publicada.
+    var pistaDeSalida: String? { pistaSalida ?? vientoSalida?.runway ?? rutaElegida?.sid?.runways.first }
+
+    /// La guía de cabina con los valores del plan elegido.
+    func guia(peso: @escaping @Sendable (Double) -> String) -> [GuideSection] {
+        guard let plan, let r = rutaElegida else { return [] }
+        let l = llegada
+        let app = l.aproximacion.map { "\(ApproachKind(ident: $0.ident).name) \($0.ident)" }
+        return CockpitGuide.sections(GuideInput(
+            plan: plan, route: r, fmsName: "\(r.origin.ident)\(r.destination.ident)",
+            departureRunway: pistaDeSalida, arrivalRunway: l.pista, approach: app,
+            transitionAltitudeFt: altitudTransicion,
+            originQnhHpa: metarOrigen?.qnhHpa.map { Int($0.rounded()) },
+            destinationQnhHpa: metarDestino?.qnhHpa.map { Int($0.rounded()) },
+            weight: peso
+        ))
     }
 
     var calculando: Bool {
@@ -336,6 +356,7 @@ final class RutaModel {
                         elevacionDestino: aptD?.elevationFt ?? 0,
                         alternativo: alternativo,
                         procedimientosDestino: procsD,
+                        altitudTransicion: procsO?.transitionAltitudeFt ?? procsD?.transitionAltitudeFt,
                         metarOrigen: mO, metarDestino: mD,
                         vientoSalida: vientoO, vientoLlegada: vientoD,
                         climaNoDisponible: metars == nil,
@@ -352,6 +373,7 @@ final class RutaModel {
                 elevacionDestino = r.elevacionDestino
                 alternativo = r.alternativo
                 procedimientosDestino = r.procedimientosDestino
+                altitudTransicion = r.altitudTransicion
                 metarOrigen = r.metarOrigen
                 metarDestino = r.metarDestino
                 vientoSalida = r.vientoSalida
@@ -399,6 +421,7 @@ final class RutaModel {
         var elevacionDestino: Int
         var alternativo: AlternateAirport?
         var procedimientosDestino: AirportProcedures?
+        var altitudTransicion: Int?
         var metarOrigen: Metar?
         var metarDestino: Metar?
         var vientoSalida: RunwayWind?

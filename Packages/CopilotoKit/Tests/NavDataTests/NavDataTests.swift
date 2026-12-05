@@ -115,6 +115,9 @@ struct CIFPTests {
         #expect(airport.approaches.map(\.ident) == ["R13"])
         #expect(airport.runways.map(\.ident) == ["RW13", "RW31"])
         #expect(airport.skippedCount == 1)
+        // La altitud de transición viene en cada tramo (03000).
+        #expect(airport.transitionAltitudeFt == 3_000)
+        #expect(airport.sids[0].legs[0].transitionAltitudeFt == 3_000)
     }
 
     @Test func tramosDeLaSalida() throws {

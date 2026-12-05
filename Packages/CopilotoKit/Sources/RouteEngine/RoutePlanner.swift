@@ -27,6 +27,13 @@ public struct RouteProcedure: Hashable, Sendable {
     public var runways: [String]
     /// Último punto de la salida o primero de la llegada.
     public var fix: RouteWaypoint
+
+    public init(ident: String, transition: String?, runways: [String], fix: RouteWaypoint) {
+        self.ident = ident
+        self.transition = transition
+        self.runways = runways
+        self.fix = fix
+    }
 }
 
 /// Un tramo de la ruta en ruta: por una aerovía o directo.
@@ -34,6 +41,11 @@ public struct RouteStep: Hashable, Sendable {
     /// Nombre de la aerovía, o `nil` si es directo (DCT).
     public var airway: String?
     public var to: RouteWaypoint
+
+    public init(airway: String?, to: RouteWaypoint) {
+        self.airway = airway
+        self.to = to
+    }
 }
 
 /// Una ruta completa de aeropuerto a aeropuerto.
@@ -56,6 +68,22 @@ public struct RouteOption: Hashable, Sendable, Identifiable {
     public var airwayChanges: Int
 
     public var id: String { routeString }
+
+    public init(origin: RouteWaypoint, destination: RouteWaypoint, sid: RouteProcedure?, star: RouteProcedure?, start: RouteWaypoint,
+                steps: [RouteStep], distanceNm: Double, routeString: String, airwayChanges: Int,
+                departurePoints: [RouteWaypoint] = [], arrivalPoints: [RouteWaypoint] = []) {
+        self.origin = origin
+        self.destination = destination
+        self.sid = sid
+        self.star = star
+        self.start = start
+        self.steps = steps
+        self.distanceNm = distanceNm
+        self.routeString = routeString
+        self.airwayChanges = airwayChanges
+        self.departurePoints = departurePoints
+        self.arrivalPoints = arrivalPoints
+    }
 
     /// Los puntos en ruta (sin el detalle de la salida y la llegada), como los pide el .fms.
     public var waypoints: [RouteWaypoint] {

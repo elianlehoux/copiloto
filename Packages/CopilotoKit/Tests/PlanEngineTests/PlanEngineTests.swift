@@ -288,3 +288,68 @@ struct ProfileRestrictionTests {
         #expect(!p.warnings.contains { $0.contains("pide") })
     }
 }
+
+@Suite("Guía de cabina")
+struct CockpitGuideTests {
+    /// La ruta noroeste armada como si viniera del motor, con salida y llegada.
+    func ruta() -> RouteOption {
+        let w = rutaNoroeste
+        let sid = RouteProcedure(ident: "ORI1A", transition: "AAAAA", runways: ["13"], fix: w[1])
+        let star = RouteProcedure(ident: "DES1A", transition: nil, runways: ["01"], fix: w[3])
+        return RouteOption(origin: w[0], destination: w[4], sid: sid, star: star, start: w[1],
+                           steps: [RouteStep(airway: "UW5", to: w[2]), RouteStep(airway: "UW5", to: w[3])],
+                           distanceNm: 354, routeString: "ORI1A AAAAA UW5 CCCCC DES1A", airwayChanges: 0)
+    }
+
+    func entrada(_ avion: AircraftProfile) -> GuideInput {
+        let r = ruta()
+        let plan = FlightPlanCalculator.calculate(FlightPlanInput(aircraft: avion, route: r, originElevationFt: 18, destinationElevationFt: 1_604))
+        return GuideInput(plan: plan, route: r, fmsName: "XORIXDES", departureRunway: "13", arrivalRunway: "01",
+                          approach: "RNAV R01", transitionAltitudeFt: 3_000, originQnhHpa: 1016, destinationQnhHpa: 1013)
+    }
+
+    func valores(_ secciones: [GuideSection]) -> [String] { secciones.flatMap(\.steps).compactMap(\.value) }
+
+    @Test func velocidadesDelBoeing() {
+        let s = ReferenceSpeeds.compute(aircraft: .boeing738, takeoffKg: 60_000, landingKg: 57_000)
+        #expect(s.takeoffFlaps == "5" && s.landingFlaps == "30")
+        #expect(s.vr == 139 && s.v1 == 136 && s.v2 == 145)
+        #expect(s.vref == 139 && s.vapp == 144)
+        // Más pesado, más rápido.
+        #expect(ReferenceSpeeds.compute(aircraft: .boeing738, takeoffKg: 75_000, landingKg: 64_000).vr > s.vr + 15)
+        let c = ReferenceSpeeds.compute(aircraft: .cessna172, takeoffKg: 1_000, landingKg: 950)
+        #expect(c.v1 == nil && c.vr == 55 && c.v2 == 74)
+    }
+
+    @Test func guiaDelBoeingConLosValoresDelPlan() {
+        let g = entrada(.boeing738)
+        let secciones = CockpitGuide.sections(g)
+        #expect(secciones.map(\.title).starts(with: ["Antes de arrancar", "FMC: la ruta", "FMC: salida y llegada", "FMC: alturas (VNAV)"]))
+        let v = valores(secciones)
+        #expect(v.contains("XORIXDES"))
+        #expect(v.contains("13 · ORI1A · AAAAA"))
+        #expect(v.contains("DES1A · RNAV R01"))
+        #expect(v.contains("3000"))
+        #expect(v.contains("\(g.plan.cruiseFL)"))
+        #expect(v.contains("130"))
+        #expect(v.contains("1016") && v.contains("1013"))
+        #expect(v.contains("5") && v.contains("30"))
+        #expect(v.contains(FlightPlanCalculator.kg(g.plan.fuel.blockKg)))
+    }
+
+    @Test func guiaDeLaCessnaYDelAirbus() {
+        let c = CockpitGuide.sections(entrada(.cessna172))
+        #expect(c.map(\.title).contains("G1000: el plan"))
+        #expect(valores(c).contains { $0.hasSuffix(" L") })
+        let a = CockpitGuide.sections(entrada(.airbusA333))
+        #expect(a.map(\.title).contains("MCDU"))
+        #expect(valores(a).contains("1+F"))
+    }
+
+    @Test func rumboDeLaPista() {
+        #expect(CockpitGuide.heading(of: "13") == "130")
+        #expect(CockpitGuide.heading(of: "01") == "010")
+        #expect(CockpitGuide.heading(of: "31L") == "310")
+        #expect(CockpitGuide.heading(of: nil) == nil)
+    }
+}

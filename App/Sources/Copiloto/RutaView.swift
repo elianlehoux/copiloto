@@ -14,6 +14,15 @@ struct RutaView: View {
 
     private func paso(_ ruta: RutaModel) -> Double { ruta.avion.category == .jet ? 100 : 5 }
 
+    private func tarjetaGuia(_ plan: FlightPlanResult) -> some View {
+        let unidad = unidadPeso
+        let secciones = ruta.guia { kg in
+            "\(Peso.texto(kg: kg, unidad: unidad)) · \(Peso.equivalente(kg: kg, unidad: unidad))"
+        }
+        return TarjetaGuia(secciones: secciones, avion: plan.aircraft.nombreCorto)
+            .id("\(ruta.rutaElegida?.id ?? "")|\(plan.aircraft.id)")
+    }
+
     var body: some View {
         @Bindable var ruta = ruta
         ScrollView {
@@ -33,6 +42,7 @@ struct RutaView: View {
                             TarjetaProcedimientos(opcion: elegida)
                         }
                         TarjetaCargar(avion: plan.aircraft)
+                        tarjetaGuia(plan)
                     }
                     if let elegida = ruta.rutaElegida {
                         ComoSeLee(opcion: elegida)
