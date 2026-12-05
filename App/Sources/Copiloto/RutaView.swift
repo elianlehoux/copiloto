@@ -29,6 +29,9 @@ struct RutaView: View {
                     TarjetaClima()
                     if let plan = ruta.plan {
                         TarjetaPlan(plan: plan, llegada: ruta.llegada)
+                        if let elegida = ruta.rutaElegida, !elegida.departurePoints.isEmpty || !elegida.arrivalPoints.isEmpty {
+                            TarjetaProcedimientos(opcion: elegida)
+                        }
                         TarjetaCargar(avion: plan.aircraft)
                     }
                     if let elegida = ruta.rutaElegida {
@@ -197,8 +200,8 @@ private struct TarjetaRuta: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             let extra = Int((opcion.distanceNm - distanciaBase).rounded())
-            if numero > 1, extra > 0 {
-                Text("\(extra) NM más que la recomendada")
+            if numero > 1, extra != 0 {
+                Text(extra > 0 ? "\(extra) NM más que la recomendada" : "\(-extra) NM menos, pero más vueltas o cambios de aerovía")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
@@ -271,8 +274,8 @@ private struct TarjetaPlan: View {
                     fila("Viento en crucero", w > 0 ? "\(w) kt de cola" : "\(-w) kt de frente")
                 }
                 fila("Distancia", "\(Int(plan.distanceNm.rounded())) NM")
-                fila("Ascenso", "\(Int(plan.geometry.climbNm)) NM · \(Int(plan.geometry.climbMinutes)) min")
-                fila("Descenso", "empieza a \(Int(plan.geometry.descentNm)) NM del destino")
+                fila("Ascenso", "\(Int(plan.topOfClimbNm)) NM · \(Int(plan.geometry.climbMinutes)) min")
+                fila("Descenso", "empieza a \(Int(plan.topOfDescentNm)) NM del destino")
                 if let pista = llegada.pista {
                     let app = llegada.aproximacion.map { "\(ApproachKind(ident: $0.ident).name) \($0.ident)" } ?? "visual"
                     fila("Llegada", "pista \(pista) · \(app)")
@@ -455,6 +458,49 @@ private struct TarjetaClima: View {
         case "MVFR": return .blue
         case "IFR": return .red
         default: return .purple
+        }
+    }
+}
+
+/// La salida y la llegada punto por punto, con las alturas y velocidades que piden.
+private struct TarjetaProcedimientos: View {
+    let opcion: RouteOption
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Salida y llegada, punto por punto", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                .font(.headline)
+            if let sid = opcion.sid, !opcion.departurePoints.isEmpty {
+                tramo("Salida \(sid.ident)", icono: "airplane.departure", puntos: opcion.departurePoints)
+            }
+            if let star = opcion.star, !opcion.arrivalPoints.isEmpty {
+                tramo("Llegada \(star.ident)", icono: "airplane.arrival", puntos: opcion.arrivalPoints)
+            }
+            Text("«o más»: no pases más bajo. «o menos»: no pases más alto. «máx.»: velocidad tope. El FMC ya las trae cuando elegís la salida y la llegada; acá ves qué esperar. En el perfil están en violeta.")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func tramo(_ titulo: String, icono: String, puntos: [RouteWaypoint]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(titulo, systemImage: icono)
+                .font(.subheadline.weight(.semibold))
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 3) {
+                ForEach(Array(puntos.enumerated()), id: \.offset) { _, wp in
+                    GridRow {
+                        Text(wp.ident)
+                            .font(.system(.callout, design: .monospaced))
+                        Text(wp.restriction?.text ?? "—")
+                            .font(.callout)
+                            .foregroundStyle(wp.restriction == nil ? Color.secondary.opacity(0.5) : Color.purple)
+                    }
+                }
+            }
         }
     }
 }

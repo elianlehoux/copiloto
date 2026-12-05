@@ -13,7 +13,7 @@ struct PerfilView: View {
                 Label("Perfil vertical", systemImage: "chart.line.uptrend.xyaxis")
                     .font(.caption.weight(.semibold))
                 Spacer()
-                Text("TOC a \(Int(plan.geometry.climbNm)) NM de la salida · TOD a \(Int(plan.geometry.descentNm)) NM del destino")
+                Text("TOC a \(Int(plan.topOfClimbNm)) NM de la salida · TOD a \(Int(plan.topOfDescentNm)) NM del destino")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -28,15 +28,23 @@ struct PerfilView: View {
                         .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                         .interpolationMethod(.linear)
                 }
-                ForEach(puntos, id: \.offset) { _, p in
+                ForEach(puntos.filter { $0.element.kind != .bend }, id: \.offset) { _, p in
                     let clave = p.kind == .topOfClimb || p.kind == .topOfDescent
                     PointMark(x: .value("Distancia", p.distanceNm), y: .value("Altitud", p.altitudeFt))
-                        .symbolSize(clave ? 45 : 16)
-                        .foregroundStyle(clave ? Color.orange : Color.accentColor)
+                        .symbol(p.restriction == nil ? .circle : .diamond)
+                        .symbolSize(clave ? 45 : (p.restriction == nil ? 16 : 30))
+                        .foregroundStyle(clave ? Color.orange : (p.restriction == nil ? Color.accentColor : Color.purple))
                         .annotation(position: clave ? .bottom : .top, spacing: 2) {
-                            Text(p.label)
-                                .font(.system(size: clave ? 9 : 8, weight: clave ? .bold : .medium, design: .rounded))
-                                .foregroundStyle(clave ? Color.orange : Color.secondary)
+                            VStack(spacing: 0) {
+                                Text(p.label)
+                                    .font(.system(size: clave ? 9 : 8, weight: clave ? .bold : .medium, design: .rounded))
+                                    .foregroundStyle(clave ? Color.orange : Color.secondary)
+                                if let r = p.restriction {
+                                    Text(r)
+                                        .font(.system(size: 7, weight: .semibold, design: .rounded))
+                                        .foregroundStyle(Color.purple)
+                                }
+                            }
                         }
                 }
             }

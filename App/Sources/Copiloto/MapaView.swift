@@ -25,16 +25,17 @@ struct MapaView: View {
                 // Alternativas en gris punteado y la elegida encima, con sus puntos.
                 ForEach(Array(ruta.opciones.enumerated()), id: \.element.id) { i, opcion in
                     if i != ruta.elegida {
-                        MapPolyline(coordinates: opcion.waypoints.map(\.coordinate.cl), contourStyle: .geodesic)
+                        MapPolyline(coordinates: opcion.fullPath.map(\.coordinate.cl), contourStyle: .geodesic)
                             .stroke(Color.gray.opacity(0.75), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round, dash: [7, 5]))
                     }
                 }
                 if let elegida = ruta.rutaElegida {
-                    MapPolyline(coordinates: elegida.waypoints.map(\.coordinate.cl), contourStyle: .geodesic)
+                    let puntos = elegida.fullPath
+                    MapPolyline(coordinates: puntos.map(\.coordinate.cl), contourStyle: .geodesic)
                         .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
-                    ForEach(Array(elegida.waypoints.enumerated()), id: \.offset) { i, wp in
+                    ForEach(Array(puntos.enumerated()), id: \.offset) { i, wp in
                         Annotation(wp.ident, coordinate: wp.coordinate.cl, anchor: .center) {
-                            PuntoDeRuta(ident: wp.ident, extremo: i == 0 || i == elegida.waypoints.count - 1)
+                            PuntoDeRuta(ident: wp.ident, extremo: i == 0 || i == puntos.count - 1)
                         }
                         .annotationTitles(.hidden)
                     }

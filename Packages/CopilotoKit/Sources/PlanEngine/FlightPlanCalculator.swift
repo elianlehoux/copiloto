@@ -59,7 +59,7 @@ public struct FlightPlanInput: Sendable {
     public init(aircraft: AircraftProfile, route: RouteOption, originElevationFt: Int, destinationElevationFt: Int,
                 cruiseFt: Int? = nil, payloadKg: Double? = nil, alternate: AlternateAirport? = nil, extraFuelKg: Double = 0,
                 windComponentKt: Double = 0) {
-        self.init(aircraft: aircraft, path: route.waypoints, originElevationFt: originElevationFt,
+        self.init(aircraft: aircraft, path: route.fullPath, originElevationFt: originElevationFt,
                   destinationElevationFt: destinationElevationFt, cruiseFt: cruiseFt, payloadKg: payloadKg,
                   alternate: alternate, extraFuelKg: extraFuelKg, windComponentKt: windComponentKt)
     }
@@ -82,12 +82,15 @@ public struct VerticalGeometry: Hashable, Sendable {
 
 public struct ProfilePoint: Hashable, Sendable {
     public enum Kind: String, Sendable {
-        case origin, waypoint, topOfClimb, topOfDescent, destination
+        /// `bend`: cambio de pendiente sin punto (por ejemplo, donde se nivela por una restricción).
+        case origin, waypoint, topOfClimb, topOfDescent, destination, bend
     }
     public var distanceNm: Double
     public var altitudeFt: Int
     public var label: String
     public var kind: Kind
+    /// Restricción del punto para el gráfico ("≥6000", "≤FL100"), si la hay.
+    public var restriction: String? = nil
 }
 
 public struct FuelPlan: Hashable, Sendable {
@@ -128,6 +131,12 @@ public struct FlightPlanResult: Sendable {
     public var warnings: [String]
 
     public var cruiseFL: Int { geometry.cruiseFt / 100 }
+    /// Dónde termina el ascenso, en NM desde la salida (según el perfil, con restricciones).
+    public var topOfClimbNm: Double { profile.first { $0.kind == .topOfClimb }?.distanceNm ?? geometry.climbNm }
+    /// Dónde empieza el descenso, en NM antes del destino.
+    public var topOfDescentNm: Double {
+        (profile.first { $0.kind == .topOfDescent }).map { distanceNm - $0.distanceNm } ?? geometry.descentNm
+    }
 }
 
 /// Calcula nivel, perfil vertical, tiempos, combustible y pesos de un vuelo.
@@ -199,12 +208,15 @@ public enum FlightPlanCalculator {
             warnings.append("Peso de aterrizaje \(kg(weights.landingKg)): pasa el máximo de \(kg(ac.maxLandingKg)).")
         }
 
+        let vertical = profile(path: input.path, geometry: geo, originElevationFt: e1, destinationElevationFt: e2)
+        warnings += vertical.warnings
+
         return FlightPlanResult(
             aircraft: ac, distanceNm: distance, trueCourse: course, suggestedCruiseFt: suggested,
             geometry: geo,
             flightMinutes: geo.climbMinutes + geo.cruiseMinutes + geo.descentMinutes + ac.approachMinutes,
             fuel: fuel, weights: weights, alternate: input.alternate,
-            profile: profile(path: input.path, geometry: geo, originElevationFt: e1, destinationElevationFt: e2),
+            profile: vertical.points,
             windComponentKt: wind,
             warnings: warnings
         )
@@ -287,27 +299,98 @@ public enum FlightPlanCalculator {
         )
     }
 
-    static func profile(path: [RouteWaypoint], geometry g: VerticalGeometry, originElevationFt e1: Int, destinationElevationFt e2: Int) -> [ProfilePoint] {
-        guard let first = path.first else { return [] }
+    /// Perfil vertical punto por punto. Respeta las restricciones de la salida y la llegada:
+    /// con "o menos" se nivela antes (o se baja antes); con "o más" se sube con más pendiente
+    /// (o se baja más tarde) y se avisa.
+    static func profile(path: [RouteWaypoint], geometry g: VerticalGeometry, originElevationFt e1: Int,
+                        destinationElevationFt e2: Int) -> (points: [ProfilePoint], warnings: [String]) {
+        guard let first = path.first, path.count >= 2 else { return ([], []) }
         let total = g.distanceNm
-        func altitude(at d: Double) -> Int {
-            if d <= g.climbNm, g.climbNm > 0 { return e1 + Int(Double(g.cruiseFt - e1) * d / g.climbNm) }
-            if d >= total - g.descentNm, g.descentNm > 0 { return e2 + Int(Double(g.cruiseFt - e2) * (total - d) / g.descentNm) }
-            return g.cruiseFt
+        var dists: [Double] = [0]
+        for (a, b) in zip(path, path.dropFirst()) { dists.append(dists.last! + Geo.distanceNm(a.coordinate, b.coordinate)) }
+        dists[dists.count - 1] = total
+        let cruise = Double(g.cruiseFt)
+        let start = Double(e1), end = Double(e2)
+        let climbRate = g.climbNm > 0 ? (cruise - start) / g.climbNm : 1e9      // pies por NM
+        let descentRate = g.descentNm > 0 ? (cruise - end) / g.descentNm : 1e9
+
+        struct Limit { let index: Int; let d: Double; let lower: Double?; let upper: Double? }
+        var climbLimits: [Limit] = [], descentLimits: [Limit] = []
+        for (i, wp) in path.enumerated() where i > 0 && i < path.count - 1 {
+            guard let r = wp.restriction, r.lowerFt != nil || r.upperFt != nil else { continue }
+            let limit = Limit(index: i, d: dists[i], lower: r.lowerFt.map(Double.init), upper: r.upperFt.map(Double.init))
+            if dists[i] <= total / 2 { climbLimits.append(limit) } else { descentLimits.append(limit) }
         }
+
+        // Ascenso y descenso respetando los "o menos".
+        func climb(_ d: Double) -> Double {
+            var a = start + climbRate * d
+            for k in climbLimits { if let u = k.upper { a = min(a, u + climbRate * max(0, d - k.d)) } }
+            return a
+        }
+        func descent(_ d: Double) -> Double {
+            var a = end + descentRate * (total - d)
+            for k in descentLimits { if let u = k.upper { a = min(a, u + descentRate * max(0, k.d - d)) } }
+            return a
+        }
+        func altitude(_ d: Double) -> Double {
+            if d <= 0 { return start }
+            if d >= total { return end }
+            var a = min(cruise, climb(d), descent(d))
+            // Los "o más": se llega con el doble de pendiente y no se baja de ahí en esa mitad del vuelo.
+            if d <= total / 2 {
+                for k in climbLimits { if let l = k.lower { a = max(a, d >= k.d ? l : l - 2 * climbRate * (k.d - d)) } }
+            } else {
+                for k in descentLimits { if let l = k.lower { a = max(a, d <= k.d ? l : l - 2 * descentRate * (d - k.d)) } }
+            }
+            return min(a, cruise)
+        }
+
+        var warnings: [String] = []
+        for k in climbLimits {
+            let r = path[k.index].restriction!
+            if let l = k.lower, min(cruise, climb(k.d)) < l - 200 {
+                warnings.append("La salida pide pasar \(path[k.index].ident) a \(r.text): hay que subir con más pendiente que la normal.")
+            }
+        }
+        for k in descentLimits {
+            let r = path[k.index].restriction!
+            let normal = min(cruise, end + descentRate * (total - k.d))
+            if let l = k.lower, min(normal, descent(k.d)) < l - 200 {
+                warnings.append("La llegada pide pasar \(path[k.index].ident) a \(r.text): empezá a bajar un poco más tarde.")
+            } else if let u = k.upper, normal > u + 500 {
+                warnings.append("Para pasar \(path[k.index].ident) a \(r.text) hay que empezar a bajar antes de lo normal (ya está en el perfil).")
+            }
+        }
+
+        // Muestras para encontrar TOC, TOD y los cambios de pendiente.
+        let step = max(0.5, total / 600)
+        let count = max(2, Int((total / step).rounded(.up)))
+        let samples = (0...count).map { i -> (Double, Double) in
+            let d = min(total, Double(i) * total / Double(count))
+            return (d, altitude(d))
+        }
+        let top = samples.map(\.1).max() ?? cruise
+        let tocIndex = samples.firstIndex { $0.1 >= top - 1 } ?? 0
+        let todIndex = samples.lastIndex { $0.1 >= top - 1 } ?? samples.count - 1
+
         var points = [ProfilePoint(distanceNm: 0, altitudeFt: e1, label: first.ident, kind: .origin)]
-        var dist = 0.0
-        var previous = first
         for (i, wp) in path.enumerated().dropFirst() {
-            dist += Geo.distanceNm(previous.coordinate, wp.coordinate)
-            previous = wp
             let last = i == path.count - 1
-            points.append(ProfilePoint(distanceNm: last ? total : dist, altitudeFt: last ? e2 : altitude(at: dist),
-                                       label: wp.ident, kind: last ? .destination : .waypoint))
+            points.append(ProfilePoint(distanceNm: dists[i], altitudeFt: last ? e2 : Int(altitude(dists[i]).rounded()),
+                                       label: wp.ident, kind: last ? .destination : .waypoint,
+                                       restriction: last ? nil : wp.restriction?.shortText))
         }
-        points.append(ProfilePoint(distanceNm: g.climbNm, altitudeFt: g.cruiseFt, label: "TOC", kind: .topOfClimb))
-        points.append(ProfilePoint(distanceNm: total - g.descentNm, altitudeFt: g.cruiseFt, label: "TOD", kind: .topOfDescent))
-        return points.sorted { $0.distanceNm < $1.distanceNm }
+        points.append(ProfilePoint(distanceNm: samples[tocIndex].0, altitudeFt: Int(top.rounded()), label: "TOC", kind: .topOfClimb))
+        points.append(ProfilePoint(distanceNm: samples[todIndex].0, altitudeFt: Int(top.rounded()), label: "TOD", kind: .topOfDescent))
+        for i in 1..<(samples.count - 1) where i != tocIndex && i != todIndex {
+            let before = samples[i].1 - samples[i - 1].1
+            let after = samples[i + 1].1 - samples[i].1
+            if abs(before - after) > 5 {
+                points.append(ProfilePoint(distanceNm: samples[i].0, altitudeFt: Int(samples[i].1.rounded()), label: "", kind: .bend))
+            }
+        }
+        return (points.sorted { $0.distanceNm < $1.distanceNm }, warnings)
     }
 
     // MARK: Combustible

@@ -238,3 +238,53 @@ struct WindTests {
         #expect(FlightPlanCalculator.validLevels(trueCourse: 0, rules: .ifr, upToFt: 41_000).last == 41_000)
     }
 }
+
+@Suite("Perfil con restricciones")
+struct ProfileRestrictionTests {
+    func ruta(_ cambios: [String: Restriction]) -> [RouteWaypoint] {
+        rutaNoroeste.map { wp in
+            var w = wp
+            w.restriction = cambios[wp.ident]
+            return w
+        }
+    }
+
+    func plan(_ path: [RouteWaypoint]) -> FlightPlanResult {
+        FlightPlanCalculator.calculate(FlightPlanInput(aircraft: .boeing738, path: path, originElevationFt: 18, destinationElevationFt: 1_604))
+    }
+
+    @Test func oMenosNivelaYBajaAntes() throws {
+        let libre = plan(rutaNoroeste)
+        let conLimites = plan(ruta([
+            "AAAAA": try #require(Restriction(altitude: .atOrBelow(.feet(5_000)), speedKt: 250)),
+            "CCCCC": try #require(Restriction(altitude: .atOrBelow(.flightLevel(100)), speedKt: nil)),
+        ]))
+        let a = try #require(conLimites.profile.first { $0.label == "AAAAA" })
+        let c = try #require(conLimites.profile.first { $0.label == "CCCCC" })
+        #expect(a.altitudeFt <= 5_000)
+        #expect(a.restriction == "≤5000")
+        #expect(c.altitudeFt <= 10_000)
+        #expect(c.restriction == "≤FL100")
+        // Nivela en 5.000 y después sube: el TOC queda más lejos; el TOD, más lejos del destino.
+        #expect(conLimites.topOfClimbNm > libre.topOfClimbNm + 10)
+        #expect(conLimites.topOfDescentNm > libre.topOfDescentNm + 10)
+        #expect(conLimites.profile.contains { $0.kind == .bend })
+        #expect(conLimites.warnings.contains { $0.contains("CCCCC") && $0.contains("antes de lo normal") })
+        #expect(conLimites.profile.map(\.distanceNm) == conLimites.profile.map(\.distanceNm).sorted())
+        #expect(conLimites.profile.first?.altitudeFt == 18 && conLimites.profile.last?.altitudeFt == 1_604)
+    }
+
+    @Test func oMasAvisaSiNoLlega() throws {
+        let p = plan(ruta(["AAAAA": try #require(Restriction(altitude: .atOrAbove(.flightLevel(200)), speedKt: nil))]))
+        let a = try #require(p.profile.first { $0.label == "AAAAA" })
+        #expect(a.altitudeFt >= 20_000)
+        #expect(p.warnings.contains { $0.contains("AAAAA") && $0.contains("más pendiente") })
+    }
+
+    @Test func sinRestriccionesNoCambia() {
+        let p = plan(rutaNoroeste)
+        #expect(abs(p.topOfClimbNm - p.geometry.climbNm) < 2)
+        #expect(abs(p.topOfDescentNm - p.geometry.descentNm) < 2)
+        #expect(!p.warnings.contains { $0.contains("pide") })
+    }
+}

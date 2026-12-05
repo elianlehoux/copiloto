@@ -7,11 +7,14 @@ public struct RouteWaypoint: Hashable, Sendable {
     public var ident: String
     public var region: String
     public var coordinate: Coordinate
+    /// Altura o velocidad que pide la salida o la llegada en este punto.
+    public var restriction: Restriction?
 
-    public init(ident: String, region: String, coordinate: Coordinate) {
+    public init(ident: String, region: String, coordinate: Coordinate, restriction: Restriction? = nil) {
         self.ident = ident
         self.region = region
         self.coordinate = coordinate
+        self.restriction = restriction
     }
 }
 
@@ -42,17 +45,42 @@ public struct RouteOption: Hashable, Sendable, Identifiable {
     /// Primer punto en ruta (el final de la salida).
     public var start: RouteWaypoint
     public var steps: [RouteStep]
-    /// Distancia aproximada en millas náuticas, de aeropuerto a aeropuerto.
+    /// Distancia en millas náuticas, de aeropuerto a aeropuerto, por los puntos de la salida y la llegada.
     public var distanceNm: Double
+    /// Puntos de la salida publicada (con sus restricciones), del primero al punto de empalme.
+    public var departurePoints: [RouteWaypoint] = []
+    /// Puntos de la llegada publicada, del punto de empalme al último.
+    public var arrivalPoints: [RouteWaypoint] = []
     /// La ruta en formato OACI (casilla 15 del plan de vuelo), por ejemplo "ATOV3B ATOVO UW10 DORVO DORV1A".
     public var routeString: String
     public var airwayChanges: Int
 
     public var id: String { routeString }
 
-    /// Todos los puntos en orden, para dibujar.
+    /// Los puntos en ruta (sin el detalle de la salida y la llegada), como los pide el .fms.
     public var waypoints: [RouteWaypoint] {
         [origin, start] + steps.map(\.to) + [destination]
+    }
+
+    /// Todos los puntos que se vuelan, con la salida y la llegada completas: para el mapa y el perfil.
+    public var fullPath: [RouteWaypoint] {
+        var result: [RouteWaypoint] = []
+        func add(_ wp: RouteWaypoint) {
+            if let last = result.last, last.ident == wp.ident {
+                var merged = wp
+                if merged.restriction == nil { merged.restriction = last.restriction }
+                result[result.count - 1] = merged
+            } else {
+                result.append(wp)
+            }
+        }
+        add(origin)
+        departurePoints.forEach(add)
+        add(start)
+        steps.forEach { add($0.to) }
+        arrivalPoints.forEach(add)
+        add(destination)
+        return result
     }
 
     /// Aerovías usadas, en orden y sin repetir.
@@ -138,8 +166,10 @@ public final class RoutePlanner: Sendable {
         let originWP = RouteWaypoint(ident: origin.ident, region: origin.region ?? "", coordinate: oc)
         let destWP = RouteWaypoint(ident: destination.ident, region: destination.region ?? "", coordinate: dc)
 
-        var departures = endpoints(airport: originWP, kind: .sid, runway: request.departureRunway)
-        var arrivals = endpoints(airport: destWP, kind: .star, runway: request.arrivalRunway)
+        let depProcs = procedures(origin.ident)
+        let arrProcs = procedures(destination.ident)
+        var departures = endpoints(airport: originWP, procedures: depProcs, kind: .sid, runway: request.departureRunway)
+        var arrivals = endpoints(airport: destWP, procedures: arrProcs, kind: .star, runway: request.arrivalRunway)
         guard !departures.isEmpty, !arrivals.isEmpty else { throw RouteError.noRoute(origin.ident, destination.ident) }
 
         var options: [RouteOption] = []
@@ -148,7 +178,8 @@ public final class RoutePlanner: Sendable {
         while options.count < request.alternatives, attempts < request.alternatives * 3 {
             attempts += 1
             guard let found = search(from: departures, to: arrivals, goal: dc, cruiseFL: request.cruiseFL, penalties: penalties) else { break }
-            let option = build(found, origin: originWP, destination: destWP)
+            var option = build(found, origin: originWP, destination: destWP)
+            addProcedurePoints(&option, departure: depProcs, arrival: arrProcs, request: request)
             if !options.contains(where: { $0.routeString == option.routeString }) {
                 options.append(option)
             }
@@ -172,9 +203,9 @@ public final class RoutePlanner: Sendable {
 
     // MARK: Salidas y llegadas
 
-    func endpoints(airport: RouteWaypoint, kind: Procedure.Kind, runway: String?) -> [Endpoint] {
+    func endpoints(airport: RouteWaypoint, procedures procs: AirportProcedures?, kind: Procedure.Kind, runway: String?) -> [Endpoint] {
         var result: [Endpoint] = []
-        if let procs = procedures(airport.ident) {
+        if let procs {
             var list = kind == .sid ? procs.sids : procs.stars
             if let runway {
                 let filtered = list.filter { Self.serves($0, runway: runway) }
@@ -367,6 +398,26 @@ public final class RoutePlanner: Sendable {
         option.airwayChanges = max(0, option.airways.count - 1)
         option.routeString = Self.routeString(option)
         return option
+    }
+
+    /// Agrega los puntos de la salida y la llegada elegidas, y recalcula la distancia con ellos.
+    func addProcedurePoints(_ option: inout RouteOption, departure: AirportProcedures?, arrival: AirportProcedures?, request: RouteRequest) {
+        func resolve(_ ident: String, _ region: String?) -> RouteWaypoint? {
+            guard let p = try? index.waypoint(ident: ident, region: region) else { return nil }
+            return RouteWaypoint(ident: ident, region: region ?? p.region, coordinate: p.coordinate)
+        }
+        if let sid = option.sid, let p = departure?.sids.first(where: { $0.ident == sid.ident }) {
+            let legs = ProcedurePath.legs(of: p, runway: request.departureRunway, transition: sid.transition)
+            option.departurePoints = ProcedurePath.waypoints(legs, resolve: resolve)
+        }
+        if let star = option.star, let p = arrival?.stars.first(where: { $0.ident == star.ident }) {
+            let legs = ProcedurePath.legs(of: p, runway: request.arrivalRunway, transition: star.transition)
+            option.arrivalPoints = ProcedurePath.waypoints(legs, resolve: resolve)
+        }
+        if !option.departurePoints.isEmpty || !option.arrivalPoints.isEmpty {
+            let path = option.fullPath
+            option.distanceNm = zip(path, path.dropFirst()).reduce(0) { $0 + Geo.distanceNm($1.0.coordinate, $1.1.coordinate) }
+        }
     }
 
     /// "ATOV3B ATOVO UW10 DORVO DORV1A": salida, punto de salida, y por cada aerovía su último punto.

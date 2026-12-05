@@ -224,6 +224,11 @@ func runRoute(_ args: [String]) async -> Int32 {
             print(detail)
         }
         if let best = options.first {
+            func lista(_ pts: [RouteWaypoint]) -> String {
+                pts.map { $0.ident + ($0.restriction.map { " (\($0.text))" } ?? "") }.joined(separator: " → ")
+            }
+            if !best.departurePoints.isEmpty { print("\n  Salida punto por punto: \(lista(best.departurePoints))") }
+            if !best.arrivalPoints.isEmpty { print("  Llegada punto por punto: \(lista(best.arrivalPoints))") }
             let avion = AircraftProfile.named(option("--avion", in: args) ?? "B738") ?? .boeing738
             let o = try index.airport(best.origin.ident), d = try index.airport(best.destination.ident)
             let alt = try AlternatePicker.pick(for: best.destination.ident, excluding: [best.origin.ident],

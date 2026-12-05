@@ -116,6 +116,65 @@ struct RouteEngineTests {
     }
 }
 
+@Suite("Salidas y llegadas punto por punto")
+struct ProcedurePathTests {
+    func leg(_ type: String, _ t: String, _ fix: String?, _ alt: AltitudeConstraint? = nil, _ speed: Int? = nil) -> ProcedureLeg {
+        ProcedureLeg(sequence: 10, routeType: type, transition: t, fix: fix, fixRegion: "SA", pathTerminator: "TF", waypointDescription: "E", turnDirection: nil, recommendedNavaid: nil, magneticCourse: nil, distanceOrTime: nil, altitude: alt, speedLimit: speed, verticalAngle: nil)
+    }
+
+    @Test func rutaConPuntosDeSalidaYLlegada() throws {
+        let (planner, _) = try makePlanner()
+        let best = try #require(try planner.routes(RouteRequest(origin: "XORI", destination: "XDES", alternatives: 1)).first)
+        #expect(best.departurePoints.map(\.ident) == ["AAAAA"])
+        #expect(best.departurePoints.first?.restriction?.lowerFt == 3_000)
+        #expect(best.arrivalPoints.map(\.ident) == ["DDDDD", "DES01"])
+        #expect(best.arrivalPoints.first?.restriction?.text == "entre FL100 y FL150")
+        #expect(best.arrivalPoints.last?.restriction?.upperFt == 6_000)
+        #expect(best.fullPath.map(\.ident) == ["XORI", "AAAAA", "BBBBB", "CCCCC", "DDDDD", "DES01", "XDES"])
+        // El punto de empalme conserva la restricción aunque lo nombre la aerovía.
+        #expect(best.fullPath[4].restriction != nil)
+        // El .fms sigue llevando solo la parte en ruta.
+        #expect(best.waypoints.map(\.ident) == ["XORI", "AAAAA", "BBBBB", "CCCCC", "DDDDD", "XDES"])
+    }
+
+    @Test func ordenDeLosTramos() {
+        // Llegada: transición en ruta → común → pista, aunque el archivo venga en otro orden.
+        let star = Procedure(kind: .star, ident: "X1A", legs: [
+            leg("6", "RW13B", "PISTA"), leg("5", "", "COMUN"), leg("4", "TRANS", "ENTRA"), leg("4", "OTRA", "NOVA"), leg("6", "RW31", "NOVA2"),
+        ])
+        #expect(ProcedurePath.legs(of: star, runway: "13L", transition: "TRANS").compactMap(\.fix) == ["ENTRA", "COMUN", "PISTA"])
+        // Salida: pista → común → transición.
+        let sid = Procedure(kind: .sid, ident: "X1B", legs: [
+            leg("1", "RW13", nil), leg("1", "RW13", "UNO"), leg("1", "RW31", "TRES"), leg("3", "SALE", "UNO"), leg("3", "SALE", "SALE"),
+        ])
+        #expect(ProcedurePath.legs(of: sid, runway: "31", transition: "SALE").compactMap(\.fix) == ["TRES", "UNO", "SALE"])
+        // Sin pista elegida: la primera que tenga.
+        #expect(ProcedurePath.legs(of: sid, runway: nil, transition: nil).compactMap(\.fix) == ["UNO"])
+    }
+
+    @Test func puntosSinRepetir() {
+        let legs = [leg("1", "RW13", nil, .atOrAbove(.feet(420))), leg("1", "RW13", "UNO", .atOrAbove(.feet(3_000)), 250), leg("3", "T", "UNO"), leg("3", "T", "DOS")]
+        let wps = ProcedurePath.waypoints(legs) { ident, region in
+            RouteWaypoint(ident: ident, region: region ?? "", coordinate: Coordinate(latitude: -34, longitude: ident == "UNO" ? -58 : -59))
+        }
+        #expect(wps.map(\.ident) == ["UNO", "DOS"])
+        #expect(wps[0].restriction?.text == "3.000 ft o más · máx. 250 kt")
+        #expect(wps[0].restriction?.shortText == "≥3000")
+        #expect(wps[1].restriction == nil)
+    }
+
+    @Test func textosDeRestricciones() throws {
+        #expect(Restriction(altitude: nil, speedKt: nil) == nil)
+        #expect(Restriction(altitude: .other(code: "G", first: .feet(2_000), second: nil), speedKt: nil) == nil)
+        let entre = try #require(Restriction(altitude: .between(lower: .flightLevel(100), upper: .flightLevel(150)), speedKt: nil))
+        #expect(entre.shortText == "FL100–FL150")
+        #expect(entre.lowerFt == 10_000 && entre.upperFt == 15_000)
+        let justo = try #require(Restriction(altitude: .at(.feet(6_000)), speedKt: 210))
+        #expect(justo.text == "a 6.000 ft · máx. 210 kt")
+        #expect(justo.lowerFt == 6_000 && justo.upperFt == 6_000)
+    }
+}
+
 @Suite("Archivo .fms")
 struct FMSFileTests {
     @Test func exportaYReleeIgual() throws {
