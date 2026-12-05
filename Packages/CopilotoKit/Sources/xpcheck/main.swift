@@ -1,6 +1,7 @@
 import Foundation
 import NavData
 import NavIndex
+import PlanEngine
 import RouteEngine
 import XPlaneBridge
 
@@ -17,8 +18,8 @@ Uso:
       Lee radioayudas y aeropuertos (pistas, puestos, frecuencias).
   xpcheck indice <carpeta de X-Plane 12> [--salida archivo] [--forzar] [--buscar texto]
       Arma el índice de búsqueda y mapa, y mide qué tan rápido responde.
-  xpcheck ruta <carpeta de X-Plane 12> <origen> <destino> [--nivel 350] [--pista-salida 13] [--pista-llegada 18] [--alternativas 3] [--indice archivo]
-      Arma rutas por aerovías sin IA (salida, aerovías, llegada) y mide cuánto tarda.
+  xpcheck ruta <carpeta de X-Plane 12> <origen> <destino> [--nivel 350] [--pista-salida 13] [--pista-llegada 18] [--alternativas 3] [--avion B738|A333|C172] [--carga kg] [--indice archivo]
+      Arma rutas por aerovías sin IA y el plan de la primera: nivel, perfil, combustible y pesos.
   xpcheck xplane [--puerto 8086]
       Se conecta a X-Plane abierto y muestra la versión y la posición del avión.
 """
@@ -220,6 +221,33 @@ func runRoute(_ args: [String]) -> Int32 {
             if let star = o.star { detail += " · llegada \(star.ident)" }
             detail += o.airwayChanges == 1 ? " · 1 cambio de aerovía" : " · \(o.airwayChanges) cambios de aerovía"
             print(detail)
+        }
+        if let best = options.first {
+            let avion = AircraftProfile.named(option("--avion", in: args) ?? "B738") ?? .boeing738
+            let o = try index.airport(best.origin.ident), d = try index.airport(best.destination.ident)
+            let alt = try AlternatePicker.pick(for: best.destination.ident, excluding: [best.origin.ident],
+                                               minRunwayM: avion.minRunwayM, in: index)
+            let plan = FlightPlanCalculator.calculate(FlightPlanInput(
+                aircraft: avion, route: best,
+                originElevationFt: o?.elevationFt ?? 0, destinationElevationFt: d?.elevationFt ?? 0,
+                cruiseFt: option("--nivel", in: args).flatMap(Int.init).map { $0 * 100 },
+                payloadKg: option("--carga", in: args).flatMap(Double.init), alternate: alt))
+            let g = plan.geometry
+            print("\n✓ Plan con \(avion.name), ruta 1:")
+            print("  Nivel FL\(plan.cruiseFL) (sugerido FL\(plan.suggestedCruiseFt / 100)), rumbo \(Int(plan.trueCourse.rounded()))°")
+            print("  Ascenso \(Int(g.climbNm)) NM / \(Int(g.climbMinutes)) min · crucero \(Int(g.cruiseNm)) NM / \(Int(g.cruiseMinutes)) min · descenso \(Int(g.descentNm)) NM / \(Int(g.descentMinutes)) min")
+            print("  Tiempo de vuelo \(Int(plan.flightMinutes / 60)) h \(Int(plan.flightMinutes.truncatingRemainder(dividingBy: 60))) min")
+            if let alt { print("  Alternativo \(alt.ident) (\(alt.name)), a \(Int(alt.distanceNm)) NM") }
+            if let procs = try? CIFPParser.parse(Data(contentsOf: source.cifpFile(icao: best.destination.ident)), icao: best.destination.ident) {
+                let pista = ProcedureChoice.arrivalRunway(in: procs, starRunways: best.star?.runways ?? [])
+                let app = ProcedureChoice.bestApproach(in: procs, runway: pista)
+                print("  Llegada a la pista \(pista ?? "?") con \(app.map { "\(ApproachKind(ident: $0.ident).name) (\($0.ident))" } ?? "aproximación visual")")
+            }
+            let f = plan.fuel
+            print("  Combustible: rodaje \(FlightPlanCalculator.kg(f.taxiKg)), viaje \(FlightPlanCalculator.kg(f.tripKg)), contingencia \(FlightPlanCalculator.kg(f.contingencyKg)), alternativo \(FlightPlanCalculator.kg(f.alternateKg)), reserva \(FlightPlanCalculator.kg(f.finalReserveKg)) → total \(FlightPlanCalculator.kg(f.blockKg))")
+            let w = plan.weights
+            print("  Pesos: sin combustible \(FlightPlanCalculator.kg(w.zeroFuelKg)), despegue \(FlightPlanCalculator.kg(w.takeoffKg)), aterrizaje \(FlightPlanCalculator.kg(w.landingKg))")
+            for aviso in plan.warnings { print("  ⚠︎ \(aviso)") }
         }
         print("\nPrueba de rutas: OK")
         return 0

@@ -1,0 +1,156 @@
+import Foundation
+import Testing
+import NavData
+import RouteEngine
+@testable import PlanEngine
+
+/// Una ruta inventada de unos 354 NM hacia el noroeste (rumbo ~300°), como Aeroparque–Córdoba.
+let rutaNoroeste: [RouteWaypoint] = [
+    RouteWaypoint(ident: "XORI", region: "SA", coordinate: Coordinate(latitude: -34.56, longitude: -58.42)),
+    RouteWaypoint(ident: "AAAAA", region: "SA", coordinate: Coordinate(latitude: -34.10, longitude: -59.30)),
+    RouteWaypoint(ident: "BBBBB", region: "SA", coordinate: Coordinate(latitude: -33.00, longitude: -61.20)),
+    RouteWaypoint(ident: "CCCCC", region: "SA", coordinate: Coordinate(latitude: -31.80, longitude: -63.40)),
+    RouteWaypoint(ident: "XDES", region: "SA", coordinate: Coordinate(latitude: -31.32, longitude: -64.21)),
+]
+
+@Suite("Plan de vuelo")
+struct PlanEngineTests {
+    @Test func reglaSemicircular() {
+        let este = FlightPlanCalculator.validLevels(trueCourse: 90, rules: .ifr, upToFt: 41_000)
+        let oeste = FlightPlanCalculator.validLevels(trueCourse: 300, rules: .ifr, upToFt: 41_000)
+        #expect(este.contains(35_000) && este.contains(29_000) && este.contains(27_000))
+        #expect(!este.contains(36_000))
+        #expect(oeste.contains(36_000) && oeste.contains(30_000) && oeste.contains(28_000))
+        #expect(!oeste.contains(29_000) && !oeste.contains(35_000))
+        // VFR: +500 pies.
+        #expect(FlightPlanCalculator.validLevels(trueCourse: 45, rules: .vfr, upToFt: 10_000) == [3_500, 5_500, 7_500, 9_500])
+        #expect(FlightPlanCalculator.validLevels(trueCourse: 200, rules: .vfr, upToFt: 10_000) == [4_500, 6_500, 8_500])
+    }
+
+    @Test func rumboInicial() {
+        let a = Coordinate(latitude: 0, longitude: 0)
+        #expect(abs(Geo.initialCourse(a, Coordinate(latitude: 1, longitude: 0)) - 0) < 0.01)
+        #expect(abs(Geo.initialCourse(a, Coordinate(latitude: 0, longitude: 1)) - 90) < 0.01)
+        #expect(abs(Geo.initialCourse(a, Coordinate(latitude: 0, longitude: -1)) - 270) < 0.01)
+    }
+
+    @Test func nivelSegunDistancia() {
+        let b738 = AircraftProfile.boeing738
+        // Vuelo de 354 NM hacia el oeste: par y sin pasar de FL370.
+        let medio = FlightPlanCalculator.suggestCruise(distanceNm: 354, trueCourse: 300, aircraft: b738, originElevationFt: 18, destinationElevationFt: 1_604)
+        #expect(medio == 34_000)
+        // Vuelo corto: bastante más bajo.
+        let corto = FlightPlanCalculator.suggestCruise(distanceNm: 120, trueCourse: 300, aircraft: b738, originElevationFt: 18, destinationElevationFt: 100)
+        #expect(corto < 20_000)
+        // Vuelo largo hacia el este: el máximo preferido impar.
+        let largo = FlightPlanCalculator.suggestCruise(distanceNm: 1_500, trueCourse: 80, aircraft: b738, originElevationFt: 0, destinationElevationFt: 0)
+        #expect(largo == 37_000)
+        // La Cessna no pasa de 9.500 pies.
+        let c172 = FlightPlanCalculator.suggestCruise(distanceNm: 300, trueCourse: 80, aircraft: .cessna172, originElevationFt: 0, destinationElevationFt: 0)
+        #expect(c172 <= 9_500)
+    }
+
+    @Test func perfilConTOCyTOD() {
+        let plan = FlightPlanCalculator.calculate(FlightPlanInput(
+            aircraft: .boeing738, path: rutaNoroeste, originElevationFt: 18, destinationElevationFt: 1_604))
+        let g = plan.geometry
+        #expect(plan.cruiseFL == 340)
+        #expect(g.reachesCruise)
+        #expect(abs(g.distanceNm - plan.distanceNm) < 0.01)
+        #expect(g.climbNm > 100 && g.climbNm < 150)
+        #expect(g.descentNm > 90 && g.descentNm < 130)
+        let toc = plan.profile.first { $0.kind == .topOfClimb }
+        let tod = plan.profile.first { $0.kind == .topOfDescent }
+        #expect(toc != nil && tod != nil)
+        #expect(toc!.distanceNm < tod!.distanceNm)
+        #expect(plan.profile.first?.label == "XORI" && plan.profile.last?.label == "XDES")
+        #expect(plan.profile.map(\.distanceNm) == plan.profile.map(\.distanceNm).sorted())
+        // Una hora de vuelo, más o menos.
+        #expect(plan.flightMinutes > 50 && plan.flightMinutes < 75)
+    }
+
+    @Test func combustibleYPesos() {
+        let alternativo = AlternateAirport(ident: "XALT", name: "Alternativo", coordinate: Coordinate(latitude: -32.9, longitude: -60.8),
+                                           elevationFt: 85, distanceNm: 200, longestRunwayM: 3_000)
+        let plan = FlightPlanCalculator.calculate(FlightPlanInput(
+            aircraft: .boeing738, path: rutaNoroeste, originElevationFt: 18, destinationElevationFt: 1_604, alternate: alternativo))
+        let f = plan.fuel
+        #expect(f.tripKg > 2_300 && f.tripKg < 3_500)
+        #expect(f.taxiKg == 200)
+        // Contingencia: 5 % del viaje o 5 minutos de espera, lo que sea más.
+        #expect(f.contingencyKg >= f.tripKg * 0.05)
+        // Reserva final: 30 minutos de espera, unos 1.100 kg.
+        #expect(f.finalReserveKg > 900 && f.finalReserveKg < 1_300)
+        #expect(f.alternateKg > 1_000 && f.alternateKg < 2_500)
+        #expect(f.blockKg == f.taxiKg + f.tripKg + f.contingencyKg + f.alternateKg + f.finalReserveKg)
+        #expect(f.blockKg.truncatingRemainder(dividingBy: 10) == 0)
+        let w = plan.weights
+        #expect(w.zeroFuelKg == 41_413 + 13_500)
+        #expect(w.takeoffKg == w.zeroFuelKg + f.blockKg - f.taxiKg)
+        #expect(w.landingKg == w.takeoffKg - f.tripKg)
+        #expect(plan.warnings.isEmpty)
+    }
+
+    @Test func avisos() {
+        // Demasiada carga y sin alternativo.
+        let plan = FlightPlanCalculator.calculate(FlightPlanInput(
+            aircraft: .boeing738, path: rutaNoroeste, originElevationFt: 18, destinationElevationFt: 1_604,
+            cruiseFt: 35_000, payloadKg: 25_000))
+        #expect(plan.warnings.contains { $0.contains("Sin aeropuerto alternativo") })
+        #expect(plan.warnings.contains { $0.contains("Peso sin combustible") })
+        // FL350 hacia el oeste no respeta la regla.
+        #expect(plan.warnings.contains { $0.contains("regla semicircular") })
+        #expect(plan.cruiseFL == 350)
+    }
+
+    @Test func vueloCortoNoLlegaAlNivel() {
+        let corto = Array(rutaNoroeste.prefix(2))  // unos 50 NM
+        let plan = FlightPlanCalculator.calculate(FlightPlanInput(
+            aircraft: .boeing738, path: corto, originElevationFt: 18, destinationElevationFt: 18, cruiseFt: 36_000))
+        #expect(!plan.geometry.reachesCruise)
+        #expect(plan.geometry.cruiseFt < 36_000)
+        #expect(plan.geometry.cruiseNm == 0)
+        #expect(abs(plan.geometry.distanceNm - plan.distanceNm) < 0.01)
+        #expect(plan.warnings.contains { $0.contains("es corto") })
+    }
+
+    @Test func cessnaEnKilos() {
+        let plan = FlightPlanCalculator.calculate(FlightPlanInput(
+            aircraft: .cessna172, path: Array(rutaNoroeste.prefix(3)), originElevationFt: 18, destinationElevationFt: 100))
+        #expect(plan.cruiseFL <= 95)
+        #expect(plan.fuel.blockKg < AircraftProfile.cessna172.maxFuelKg)
+        #expect(plan.weights.takeoffKg <= AircraftProfile.cessna172.maxTakeoffKg)
+    }
+
+    @Test func aproximaciones() {
+        #expect(ProcedureChoice.runway(ofApproach: "I13") == "13")
+        #expect(ProcedureChoice.runway(ofApproach: "R31-Y") == "31")
+        #expect(ProcedureChoice.runway(ofApproach: "I27L") == "27L")
+        #expect(ProcedureChoice.runway(ofApproach: "VDM-A") == nil)
+        #expect(ApproachKind(ident: "I13") < ApproachKind(ident: "R13"))
+        #expect(ApproachKind(ident: "R13") < ApproachKind(ident: "D13"))
+        #expect(ApproachKind(ident: "D13") < ApproachKind(ident: "N13"))
+
+        func appr(_ id: String) -> Procedure { Procedure(kind: .approach, ident: id, legs: []) }
+        let procs = AirportProcedures(
+            icao: "XDES", sids: [], stars: [],
+            approaches: [appr("R18"), appr("D36"), appr("I36"), appr("VDM-A")],
+            runways: [
+                RunwayInfo(ident: "RW18", threshold: nil, thresholdElevationFt: nil, landingSystemIdent: nil, landingSystemCategory: nil),
+                RunwayInfo(ident: "RW36", threshold: nil, thresholdElevationFt: nil, landingSystemIdent: "IDES", landingSystemCategory: "1"),
+            ],
+            skippedLines: [], skippedCount: 0)
+        #expect(ProcedureChoice.bestApproach(in: procs, runway: "36")?.ident == "I36")
+        #expect(ProcedureChoice.bestApproach(in: procs, runway: "18")?.ident == "R18")
+        // Sin viento: la pista con ILS.
+        #expect(ProcedureChoice.arrivalRunway(in: procs, starRunways: []) == "36")
+        // Si la llegada solo sirve para la 18, va la 18.
+        #expect(ProcedureChoice.arrivalRunway(in: procs, starRunways: ["18"]) == "18")
+    }
+
+    @Test func milesConPunto() {
+        #expect(FlightPlanCalculator.kg(62_732) == "62.732 kg")
+        #expect(FlightPlanCalculator.kg(950) == "950 kg")
+        #expect(FlightPlanCalculator.thousands(1_234_567) == "1.234.567")
+    }
+}

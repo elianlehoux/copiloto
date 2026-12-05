@@ -143,6 +143,16 @@ public struct AirportProcedures: Sendable {
     /// Líneas que no se pudieron leer, hasta 50.
     public var skippedLines: [Int]
     public var skippedCount: Int
+
+    public init(icao: String, sids: [Procedure], stars: [Procedure], approaches: [Procedure], runways: [RunwayInfo], skippedLines: [Int] = [], skippedCount: Int = 0) {
+        self.icao = icao
+        self.sids = sids
+        self.stars = stars
+        self.approaches = approaches
+        self.runways = runways
+        self.skippedLines = skippedLines
+        self.skippedCount = skippedCount
+    }
 }
 
 /// Lector de los archivos de procedimientos `CIFP/<ICAO>.dat` (formato XP CIFP1101 a 1250).
