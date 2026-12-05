@@ -11,6 +11,8 @@ let usage = """
 Uso:
   xpcheck datos <carpeta de X-Plane 12> [--aeropuerto SABE]
       Lee los datos de navegación (puntos, aerovías, procedimientos y ciclo AIRAC).
+  xpcheck aeropuertos <carpeta de X-Plane 12> [--aeropuerto SABE]
+      Lee radioayudas y aeropuertos (pistas, puestos, frecuencias).
   xpcheck xplane [--puerto 8086]
       Se conecta a X-Plane abierto y muestra la versión y la posición del avión.
 """
@@ -70,6 +72,52 @@ func runNavData(_ args: [String]) -> Int32 {
     }
 }
 
+func runAirports(_ args: [String]) -> Int32 {
+    guard let path = args.first(where: { !$0.hasPrefix("--") }) else {
+        print(usage)
+        return 2
+    }
+    let wanted = (option("--aeropuerto", in: args) ?? "SABE").uppercased()
+    let root = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
+    let clock = ContinuousClock()
+    do {
+        let source = try NavDataLocator.locate(xplaneRoot: root)
+        var navaids: ParseResult<Navaid>!
+        let navTime = try clock.measure { navaids = try NavaidParser.parse(contentsOf: source.navaidFile) }
+        let counts = Dictionary(grouping: navaids.items, by: \.kind).mapValues(\.count)
+        print("✓ Radioayudas: \(format(navaids.items.count)) (VOR \(format(counts[.vor] ?? 0)), NDB \(format(counts[.ndb] ?? 0)), ILS \(format(counts[.localizer] ?? 0))), \(seconds(navTime.inSeconds))")
+        if navaids.skippedCount > 0 { print("  ⚠︎ \(format(navaids.skippedCount)) líneas sin leer (FPAP, GLS y similares no se usan)") }
+
+        let aptFile = NavDataLocator.globalAirportsFile(xplaneRoot: root)
+        var airports: AirportParser.Result!
+        let aptTime = try clock.measure { airports = try AirportParser.parse(contentsOf: aptFile) }
+        let land = airports.airports.filter { $0.kind == .land }
+        let paved = land.filter(\.hasPavedRunway)
+        let ramps = airports.airports.reduce(0) { $0 + $1.ramps.count }
+        print("✓ Aeropuertos: \(format(airports.airports.count)) (\(format(land.count)) con pista, \(format(paved.count)) pavimentados), \(format(ramps)) puestos, \(seconds(aptTime.inSeconds))")
+        if airports.skippedCount > 0 { print("  ⚠︎ \(format(airports.skippedCount)) líneas sin leer, por ejemplo \(airports.skippedLines.prefix(5).map(String.init).joined(separator: ", "))") }
+
+        guard let apt = airports.airports.first(where: { $0.ident == wanted || $0.icao == wanted }) else {
+            print("✗ No encontré \(wanted) en apt.dat")
+            return 1
+        }
+        print("✓ \(apt.ident) \(apt.name), \(apt.city ?? "?"), elevación \(apt.elevationFt) ft, altitud de transición \(apt.transitionAltitudeFt.map(String.init) ?? "?") ft")
+        for rwy in apt.runways {
+            print(String(format: "  Pista %@: %.0f m × %.0f m%@", rwy.name, rwy.lengthM, rwy.widthM, rwy.isPaved ? "" : " (sin pavimentar)"))
+        }
+        let jetRamps = apt.ramps.filter(\.acceptsJets)
+        print("  Puestos: \(apt.ramps.count) (\(jetRamps.count) para jets), por ejemplo \(jetRamps.prefix(4).map(\.name).joined(separator: ", "))")
+        for f in apt.frequencies.prefix(6) {
+            print("  \(f.kind.spanishName): \(f.mhzText) \(f.name)")
+        }
+        print("\nPrueba de aeropuertos: OK")
+        return 0
+    } catch {
+        print("✗ \(error)")
+        return 1
+    }
+}
+
 func runXPlane(_ args: [String]) async -> Int32 {
     let port = option("--puerto", in: args).flatMap(Int.init) ?? XPlaneWebAPI.defaultPort
     let api = XPlaneWebAPI(port: port)
@@ -100,6 +148,7 @@ let status: Int32
 switch arguments.first {
 case "datos": status = runNavData(Array(arguments.dropFirst()))
 case "xplane": status = await runXPlane(Array(arguments.dropFirst()))
+case "aeropuertos": status = runAirports(Array(arguments.dropFirst()))
 default:
     print(usage)
     status = 2

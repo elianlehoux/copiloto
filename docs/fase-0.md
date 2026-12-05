@@ -6,7 +6,7 @@ Objetivo: comprobar en la Mac de Elian que las cuatro piezas de riesgo funcionan
 |---|---|---|---|
 | 1 | Leer los datos de navegación de X-Plane (puntos, aerovías, procedimientos, ciclo AIRAC) | `xpcheck datos "<carpeta de X-Plane>"` o la tarjeta 1 de la app | ✅ Datos de fábrica, AIRAC 2406. 240.642 puntos en 0,47 s, 109.550 tramos de aerovía (9.812 aerovías) en 0,20 s, 15.911 aeropuertos con CIFP. SABE: 9 SID, 28 STAR, 8 aproximaciones. 0 líneas descartadas. |
 | 2 | Conectarse a X-Plane por la Web API (versión, posición del avión) | `xpcheck xplane` o la tarjeta 2 de la app | ✅ API v1, v2 y v3. Lee la posición del avión en vivo. `POST /api/v3/flight` responde `success` y carga el avión pedido. |
-| 3 | Hablar con Claude usando el crédito del plan | `cd ai-bridge && npm install && npm run prueba` | pendiente |
+| 3 | Hablar con Claude usando el crédito del plan | `cd ai-bridge && npm install && npm run prueba` | ✅ Usa la sesión de Claude Code de la Mac (crédito del plan, no API key). Haiku 5.5 responde en castellano en ~9 s contando el arranque. Costo: US$0,017 la primera llamada, US$0,0002 las siguientes (1.209 tokens de entrada, 71 de salida). |
 | 4 | Mapa con ruta y capas, en claro y oscuro | abrir la app | 🟡 La app abre, la interfaz y el cambio claro/oscuro andan. Falta confirmar a ojo que se ven los mosaicos del mapa y la línea de la ruta (la captura en segundo plano no los muestra). |
 
 ## Lo que aprendimos de X-Plane en esta Mac

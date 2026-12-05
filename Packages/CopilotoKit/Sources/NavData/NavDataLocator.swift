@@ -87,6 +87,12 @@ public enum NavDataLocator {
         return nil
     }
 
+    /// El `apt.dat` global con todos los aeropuertos que trae X-Plane.
+    /// (Los escenarios de `Custom Scenery` pueden traer su propio `apt.dat` y tienen prioridad; eso viene después.)
+    public static func globalAirportsFile(xplaneRoot root: URL) -> URL {
+        root.appendingPathComponent("Global Scenery/Global Airports/Earth nav data/apt.dat")
+    }
+
     /// Cantidad de aeropuertos con procedimientos (archivos `.dat` en la carpeta CIFP).
     public static func cifpAirportCount(in source: NavDataSource) -> Int {
         let files = (try? FileManager.default.contentsOfDirectory(atPath: source.cifpFolder.path)) ?? []

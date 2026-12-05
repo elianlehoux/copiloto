@@ -65,6 +65,9 @@ public enum NavDataProbe {
 }
 
 extension Duration {
+    /// Duración en segundos, con decimales.
+    public var inSeconds: Double { seconds }
+
     var seconds: Double {
         let parts = components
         return Double(parts.seconds) + Double(parts.attoseconds) / 1e18
