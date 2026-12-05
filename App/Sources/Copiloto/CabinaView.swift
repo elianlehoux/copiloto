@@ -1,3 +1,4 @@
+import PlanEngine
 import RouteEngine
 import SwiftUI
 import XPlaneBridge
@@ -36,33 +37,37 @@ struct CabinaView: View {
         return (plan.distanceNm - avance.remainingNm, p.altitudeFt)
     }
 
+    private var centro: some View {
+        ZStack(alignment: .topLeading) {
+            MapaView(capas: capas)
+            CapasPanel(capas: $capas)
+                .padding(12)
+            BuscadorView()
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .topTrailing)
+                .padding(.trailing, 44)
+            if let avance = enVivo.avance(en: ruta.rutaElegida), let p = enVivo.posicion {
+                AvanceView(avance: avance, posicion: p)
+                    .padding(.top, 60)
+                    .frame(maxWidth: .infinity, alignment: .top)
+            }
+            if capas.ruta, let plan = ruta.plan {
+                PerfilView(plan: plan, avion: avionEnPerfil(plan))
+                    .frame(height: 150)
+                    .padding(.leading, 12)
+                    .padding(.trailing, 70)
+                    .padding(.bottom, 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            }
+        }
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             ChatPanel()
                 .frame(width: 290)
             Divider()
-            ZStack(alignment: .topLeading) {
-                MapaView(capas: capas)
-                CapasPanel(capas: $capas)
-                    .padding(12)
-                BuscadorView()
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .topTrailing)
-                    .padding(.trailing, 44)
-                if let avance = enVivo.avance(en: ruta.rutaElegida), let p = enVivo.posicion {
-                    AvanceView(avance: avance, posicion: p)
-                        .padding(.top, 60)
-                        .frame(maxWidth: .infinity, alignment: .top)
-                }
-                if capas.ruta, let plan = ruta.plan {
-                    PerfilView(plan: plan, avion: avionEnPerfil(plan))
-                        .frame(height: 150)
-                        .padding(.leading, 12)
-                        .padding(.trailing, 70)
-                        .padding(.bottom, 12)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                }
-            }
+            centro
             Divider()
             VStack(spacing: 0) {
                 Picker("Panel", selection: $panel) {
