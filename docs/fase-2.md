@@ -1,6 +1,6 @@
 # Fase 2: motor de planificación
 
-Estado al 5 de diciembre de 2026 (noche). Todo funciona sin IA.
+Estado al 5 de diciembre de 2026 (mañana). Todo funciona sin IA.
 
 ## Qué hay
 
@@ -14,7 +14,10 @@ Estado al 5 de diciembre de 2026 (noche). Todo funciona sin IA.
 | Nivel de crucero (regla semicircular, techo, distancia) | `PlanEngine/FlightPlanCalculator.swift` | ✅ |
 | Perfil vertical con TOC y TOD | idem | ✅ con viento; nivela o baja antes por las restricciones y avisa |
 | Combustible (rodaje, viaje, 5 %, alternativo, reserva 30 min) y pesos en kg | idem | ✅ con viento |
-| Alternativo: cercano, comercial, pista larga | `PlanEngine/AlternatePicker.swift` | ✅ SAEZ para SABE; falta mirar el clima |
+| Alternativo: cercano, comercial, pista larga | `PlanEngine/AlternatePicker.swift` | ✅ SAEZ para SABE |
+| Pronóstico (TAF) del destino a la hora de llegada y del alternativo una hora después, con categoría VFR/MVFR/IFR/LIFR | `Weather/Taf.swift` | ✅ SACO VFR, SAWH MVFR; aviso si da IFR |
+| Altura mínima segura (Grid MORA de `earth_mora.dat`) en el perfil; el nivel sugerido queda por encima, si el avión llega; aviso si no | `NavData/Mora.swift`, `FlightPlanCalculator.terrainWarnings` | ✅ SAME→SCEL 737 a FL260 (MORA 25.200 ft); en Cessna avisa que no llega |
+| Nivel sugerido que respeta el "o más" de los procedimientos (FL240 o más en UMKAL) | `FlightPlanCalculator.calculate` | ✅ |
 | Aproximación (ILS > LOC > RNAV > VOR > NDB) | `PlanEngine/ProcedureChoice.swift` | ✅ |
 | Pista por viento de frente (límite de cruzado por avión) | `PlanEngine/RunwayWind.swift` | ✅ |
 | METAR de aviationweather.gov con caché de 10 min | `Weather/Metar.swift` | ✅ |
@@ -22,7 +25,7 @@ Estado al 5 de diciembre de 2026 (noche). Todo funciona sin IA.
 | Botón "Volar en X-Plane": avión en el puesto, combustible por tanque, carga por estación | `XPlaneBridge/FlightStart.swift` | 🟡 compila; falta probarlo en X-Plane |
 | Panel Ruta en la app, perfil vertical, clima, guardar .fms | `App/Sources/Copiloto/Ruta*.swift`, `PerfilView.swift` | ✅ compila y anda en la Mac |
 
-91 pruebas automáticas, todas con datos inventados (nunca datos reales de X-Plane en el repo).
+106 pruebas automáticas, todas con datos inventados (nunca datos reales de X-Plane en el repo).
 
 ## Probar desde la Terminal
 
@@ -31,7 +34,11 @@ cd Packages/CopilotoKit
 swift run -c release xpcheck ruta "$HOME/Library/Application Support/Steam/steamapps/common/X-Plane 12" SABE SACO
 swift run -c release xpcheck ruta "…/X-Plane 12" SAEZ SAWH --avion A333
 swift run -c release xpcheck ruta "…/X-Plane 12" SABE SACO --pista-salida 13 --fms /tmp/SABESACO.fms
+swift run -c release xpcheck ruta "…/X-Plane 12" SAME SCEL --avion C172 --nivel 95   # cruza los Andes: avisa la MORA
+swift run -c release xpcheck clima SACO SAWH --en-horas 2
 ```
+
+Imagen del perfil sin permisos de pantalla: `open --env COPILOTO_RUTA="SAME SCEL" --env COPILOTO_FOTO="$PWD/build/fotos/perfil.png" build/Copiloto.app`.
 
 ## Resultados con los datos reales (AIRAC 2406 de X-Plane)
 
@@ -41,8 +48,6 @@ swift run -c release xpcheck ruta "…/X-Plane 12" SABE SACO --pista-salida 13 -
 
 ## Falta para cerrar la fase
 
-- TAF y clima del alternativo.
-- MORA/MSA en la validación.
-- V1, VR, V2 y flaps de referencia.
+- La MORA es por cuadro de 1° y es conservadora (cerca de los Andes da 25.100 ft hasta en Mendoza); las MEA de cada aerovía no vienen en los datos de X-Plane.
 - Calibrar consumos con vuelos reales en X-Plane y con SimBrief.
 - Probar el .fms en el FMC del 737 y el botón "Volar en X-Plane" (de día, con la Mac en silencio).
