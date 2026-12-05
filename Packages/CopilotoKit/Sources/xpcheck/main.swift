@@ -1,6 +1,7 @@
 import Foundation
 import NavData
 import NavIndex
+import RouteEngine
 import XPlaneBridge
 
 // Pruebas de concepto de la fase 0, desde la Terminal.
@@ -16,6 +17,8 @@ Uso:
       Lee radioayudas y aeropuertos (pistas, puestos, frecuencias).
   xpcheck indice <carpeta de X-Plane 12> [--salida archivo] [--forzar] [--buscar texto]
       Arma el índice de búsqueda y mapa, y mide qué tan rápido responde.
+  xpcheck ruta <carpeta de X-Plane 12> <origen> <destino> [--nivel 350] [--pista-salida 13] [--pista-llegada 18] [--alternativas 3] [--indice archivo]
+      Arma rutas por aerovías sin IA (salida, aerovías, llegada) y mide cuánto tarda.
   xpcheck xplane [--puerto 8086]
       Se conecta a X-Plane abierto y muestra la versión y la posición del avión.
 """
@@ -177,6 +180,55 @@ func runIndex(_ args: [String]) -> Int32 {
     }
 }
 
+func runRoute(_ args: [String]) -> Int32 {
+    let positional = args.enumerated().filter { i, a in
+        !a.hasPrefix("--") && (i == 0 || !args[i - 1].hasPrefix("--"))
+    }.map(\.element)
+    guard positional.count >= 3 else {
+        print(usage)
+        return 2
+    }
+    let root = URL(fileURLWithPath: (positional[0] as NSString).expandingTildeInPath, isDirectory: true)
+    let output = URL(fileURLWithPath: ((option("--indice", in: args) ?? "~/Library/Caches/copiloto-xplane/indice.sqlite") as NSString).expandingTildeInPath)
+    let clock = ContinuousClock()
+    do {
+        if !NavIndex.isUpToDate(at: output, xplaneRoot: root) {
+            let t = try clock.measure { _ = try NavIndex.build(xplaneRoot: root, to: output) }
+            print("✓ Índice armado en \(seconds(t.inSeconds))")
+        }
+        let index = try NavIndex(url: output)
+        let source = try NavDataLocator.locate(xplaneRoot: root)
+        var graph: AirwayGraph!
+        let graphTime = try clock.measure { graph = try AirwayGraph.load(from: index) }
+        print("✓ Red de aerovías: \(format(graph.nodes.count)) puntos, \(format(graph.edgeCount)) tramos con sentido, en \(seconds(graphTime.inSeconds))")
+
+        let planner = RoutePlanner(index: index, graph: graph, source: source)
+        let request = RouteRequest(
+            origin: positional[1], destination: positional[2],
+            departureRunway: option("--pista-salida", in: args),
+            arrivalRunway: option("--pista-llegada", in: args),
+            cruiseFL: option("--nivel", in: args).flatMap(Int.init) ?? 350,
+            alternatives: option("--alternativas", in: args).flatMap(Int.init) ?? 3
+        )
+        var options: [RouteOption] = []
+        let t = try clock.measure { options = try planner.routes(request) }
+        print("✓ \(options.count) rutas de \(request.origin.uppercased()) a \(request.destination.uppercased()) a FL\(request.cruiseFL) en \(String(format: "%.0f ms", t.inSeconds * 1000))")
+        for (i, o) in options.enumerated() {
+            print("\n  \(i + 1). \(o.routeString)")
+            var detail = "     \(Int(o.distanceNm.rounded())) NM"
+            if let sid = o.sid { detail += " · salida \(sid.ident)\(sid.runways.isEmpty ? "" : " (pista \(sid.runways.joined(separator: "/")))")" }
+            if let star = o.star { detail += " · llegada \(star.ident)" }
+            detail += o.airwayChanges == 1 ? " · 1 cambio de aerovía" : " · \(o.airwayChanges) cambios de aerovía"
+            print(detail)
+        }
+        print("\nPrueba de rutas: OK")
+        return 0
+    } catch {
+        print("✗ \(error)")
+        return 1
+    }
+}
+
 func runXPlane(_ args: [String]) async -> Int32 {
     let port = option("--puerto", in: args).flatMap(Int.init) ?? XPlaneWebAPI.defaultPort
     let api = XPlaneWebAPI(port: port)
@@ -209,6 +261,7 @@ case "datos": status = runNavData(Array(arguments.dropFirst()))
 case "xplane": status = await runXPlane(Array(arguments.dropFirst()))
 case "aeropuertos": status = runAirports(Array(arguments.dropFirst()))
 case "indice": status = runIndex(Array(arguments.dropFirst()))
+case "ruta": status = runRoute(Array(arguments.dropFirst()))
 default:
     print(usage)
     status = 2

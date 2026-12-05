@@ -207,7 +207,7 @@ extension NavIndex {
             CREATE TABLE ramps (airport TEXT, idx INTEGER, name TEXT, lat REAL, lon REAL, heading REAL, type TEXT, aircraft TEXT);
             CREATE TABLE frequencies (airport TEXT, idx INTEGER, kind INTEGER, khz INTEGER, name TEXT);
             CREATE TABLE airway_segments (
-                id INTEGER PRIMARY KEY, names TEXT, from_ident TEXT, to_ident TEXT,
+                id INTEGER PRIMARY KEY, names TEXT, from_ident TEXT, to_ident TEXT, from_region TEXT, to_region TEXT,
                 lat1 REAL, lon1 REAL, lat2 REAL, lon2 REAL, level INTEGER, direction TEXT, base INTEGER, top INTEGER
             );
             CREATE VIRTUAL TABLE airway_rtree USING rtree(id, min_lat, max_lat, min_lon, max_lon);
@@ -236,7 +236,7 @@ extension NavIndex {
             runwayRow = try db.prepare("INSERT INTO runways VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
             rampRow = try db.prepare("INSERT INTO ramps VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
             frequencyRow = try db.prepare("INSERT INTO frequencies VALUES (?, ?, ?, ?, ?)")
-            airwayRow = try db.prepare("INSERT INTO airway_segments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            airwayRow = try db.prepare("INSERT INTO airway_segments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
             airwayTree = try db.prepare("INSERT INTO airway_rtree VALUES (?, ?, ?, ?, ?)")
         }
 
@@ -294,6 +294,7 @@ extension NavIndex {
             nextAirwayID += 1
             try airwayRow.run([
                 .int(id), .text(s.names.joined(separator: "-")), .text(s.from.ident), .text(s.to.ident),
+                .text(s.from.region), .text(s.to.region),
                 .double(a.latitude), .double(a.longitude), .double(b.latitude), .double(b.longitude),
                 .int(s.level.rawValue), .text(s.direction.rawValue), .int(s.baseHundredsFt), .int(s.topHundredsFt),
             ])

@@ -109,7 +109,7 @@ public enum NavIndexError: Error, CustomStringConvertible {
 /// aerovías por zona del mapa, y aeropuertos completos. Se arma una vez por cada versión
 /// de los datos de X-Plane (tarda unos segundos) y después abre al instante.
 public final class NavIndex: @unchecked Sendable {
-    public static let schemaVersion = 1
+    public static let schemaVersion = 2
 
     let db: SQLiteDB
     private let lock = NSLock()
@@ -223,6 +223,61 @@ public final class NavIndex: @unchecked Sendable {
                 }
             }
             return result
+        }
+    }
+
+    // MARK: Rutas
+
+    /// Un tramo de aerovía con todo lo necesario para armar el grafo de rutas.
+    public struct AirwaySegmentRecord: Sendable {
+        public var names: [String]
+        public var fromIdent: String
+        public var fromRegion: String
+        public var toIdent: String
+        public var toRegion: String
+        public var from: Coordinate
+        public var to: Coordinate
+        public var isHigh: Bool
+        /// "N" en los dos sentidos, "F" solo de `from` a `to`, "B" solo de `to` a `from`.
+        public var direction: String
+        public var baseFL: Int
+        public var topFL: Int
+    }
+
+    /// Todos los tramos de aerovía (unos 110 mil con los datos de fábrica).
+    public func allAirwaySegments() throws -> [AirwaySegmentRecord] {
+        try locked {
+            var result: [AirwaySegmentRecord] = []
+            result.reserveCapacity(info.airwaySegmentCount)
+            try db.prepare("""
+                SELECT names, from_ident, from_region, to_ident, to_region, lat1, lon1, lat2, lon2, level, direction, base, top
+                FROM airway_segments
+                """).query { row in
+                result.append(AirwaySegmentRecord(
+                    names: (row.text(0) ?? "").split(separator: "-").map(String.init),
+                    fromIdent: row.text(1) ?? "", fromRegion: row.text(2) ?? "",
+                    toIdent: row.text(3) ?? "", toRegion: row.text(4) ?? "",
+                    from: Coordinate(latitude: row.double(5), longitude: row.double(6)),
+                    to: Coordinate(latitude: row.double(7), longitude: row.double(8)),
+                    isHigh: row.int(9) == 2, direction: row.text(10) ?? "N",
+                    baseFL: row.int(11), topFL: row.int(12)
+                ))
+            }
+            return result
+        }
+    }
+
+    /// Un punto por código y región OACI (los procedimientos los nombran así).
+    /// Si hay varios con el mismo código, prefiere puntos en ruta y VOR.
+    public func waypoint(ident: String, region: String?) throws -> NavPoint? {
+        try locked {
+            var found: NavPoint?
+            let sql = region == nil
+                ? "SELECT \(NavIndex.pointColumns) FROM points p WHERE p.ident = ? AND p.kind <> 1 ORDER BY p.kind = 6, p.kind LIMIT 1"
+                : "SELECT \(NavIndex.pointColumns) FROM points p WHERE p.ident = ? AND p.region = ? AND p.kind <> 1 ORDER BY p.kind = 6, p.kind LIMIT 1"
+            let values: [SQLValue] = region == nil ? [.text(ident.uppercased())] : [.text(ident.uppercased()), .text(region!)]
+            try db.prepare(sql).query(values) { row in found = NavIndex.point(row) }
+            return found
         }
     }
 

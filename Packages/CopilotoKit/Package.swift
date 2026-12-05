@@ -9,6 +9,7 @@ let package = Package(
     products: [
         .library(name: "NavData", targets: ["NavData"]),
         .library(name: "NavIndex", targets: ["NavIndex"]),
+        .library(name: "RouteEngine", targets: ["RouteEngine"]),
         .library(name: "XPlaneBridge", targets: ["XPlaneBridge"]),
         .executable(name: "xpcheck", targets: ["xpcheck"]),
     ],
@@ -29,10 +30,12 @@ let package = Package(
                 .target(name: "CSQLite", condition: .when(platforms: [.linux])),
             ]
         ),
+        // Arma rutas por aerovías entre dos aeropuertos, con salidas y llegadas publicadas.
+        .target(name: "RouteEngine", dependencies: ["NavData", "NavIndex"]),
         // Habla con X-Plane por su Web API local (puerto 8086).
         .target(name: "XPlaneBridge"),
         // Herramienta de línea de comandos para probar todo desde la Terminal.
-        .executableTarget(name: "xpcheck", dependencies: ["NavData", "NavIndex", "XPlaneBridge"]),
+        .executableTarget(name: "xpcheck", dependencies: ["NavData", "NavIndex", "RouteEngine", "XPlaneBridge"]),
         .testTarget(
             name: "NavDataTests",
             dependencies: ["NavData"],
@@ -41,6 +44,11 @@ let package = Package(
         .testTarget(
             name: "NavIndexTests",
             dependencies: ["NavIndex", "NavData"],
+            resources: [.copy("Fixtures")]
+        ),
+        .testTarget(
+            name: "RouteEngineTests",
+            dependencies: ["RouteEngine", "NavIndex", "NavData"],
             resources: [.copy("Fixtures")]
         ),
         .testTarget(name: "XPlaneBridgeTests", dependencies: ["XPlaneBridge"]),
