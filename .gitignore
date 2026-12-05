@@ -1,0 +1,17 @@
+# Swift
+.build/
+.swiftpm/
+*.xcodeproj/xcuserdata/
+DerivedData/
+build/
+
+# Node
+node_modules/
+dist/
+
+# macOS
+.DS_Store
+
+# Secretos
+.env
+*.p12

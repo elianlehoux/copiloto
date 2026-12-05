@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kit-linux:
+    name: CopilotoKit en Linux
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    steps:
+      - uses: actions/checkout@v5
+      - name: Pruebas
+        run: swift test --package-path Packages/CopilotoKit
+      - name: Prueba de datos con la carpeta de ejemplo
+        run: swift run --package-path Packages/CopilotoKit xpcheck datos Packages/CopilotoKit/Tests/NavDataTests/Fixtures/XPlane
+
+  ai-bridge:
+    name: Puente de IA
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-bridge
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ai-bridge/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+
+  app-macos:
+    # Los minutos de macOS cuentan 10 veces en repos privados: solo en main y a pedido.
+    if: github.event_name != 'pull_request'
+    name: App en macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift --version
+      - name: Compilar la app
+        run: swift build --package-path App
