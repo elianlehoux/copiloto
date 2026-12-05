@@ -239,7 +239,7 @@ public enum FlightPlanCalculator {
 
         let vertical = profile(path: input.path, geometry: geo, originElevationFt: e1, destinationElevationFt: e2)
         warnings += vertical.warnings
-        warnings += terrainWarnings(input.minimumSafe, geometry: geo, rules: input.rules, course: course)
+        warnings += terrainWarnings(input.minimumSafe, geometry: geo, rules: input.rules, course: course, ceilingFt: ac.ceilingFt)
 
         return FlightPlanResult(
             aircraft: ac, distanceNm: distance, trueCourse: course, suggestedCruiseFt: suggested,
@@ -256,12 +256,15 @@ public enum FlightPlanCalculator {
     // MARK: Terreno
 
     /// Avisa si el crucero queda por debajo de la altura mínima segura (MORA) de la zona.
-    static func terrainWarnings(_ samples: [TerrainSample], geometry g: VerticalGeometry, rules: FlightRules, course: Double) -> [String] {
+    static func terrainWarnings(_ samples: [TerrainSample], geometry g: VerticalGeometry, rules: FlightRules, course: Double,
+                                ceilingFt: Int) -> [String] {
         let cruise = samples.filter { $0.distanceNm >= g.climbNm && $0.distanceNm <= g.distanceNm - g.descentNm }
         guard let worst = cruise.max(by: { $0.minimumSafeFt < $1.minimumSafeFt }), worst.minimumSafeFt > g.cruiseFt else { return [] }
-        let safe = validLevels(trueCourse: course, rules: rules, upToFt: 60_000).first { $0 >= worst.minimumSafeFt }
-        let level = safe.map { $0 >= 18_000 ? "FL\($0 / 100)" : "\(thousands($0)) ft" } ?? "más alto"
-        return ["A \(Int(worst.distanceNm)) NM de la salida la altura mínima segura es \(thousands(worst.minimumSafeFt)) ft (terreno alto) y el crucero va a \(thousands(g.cruiseFt)) ft: subí a \(level) o cambiá la ruta."]
+        let start = "A \(Int(worst.distanceNm)) NM de la salida la altura mínima segura es \(thousands(worst.minimumSafeFt)) ft (terreno alto) y el crucero va a \(thousands(g.cruiseFt)) ft"
+        guard let safe = validLevels(trueCourse: course, rules: rules, upToFt: ceilingFt).first(where: { $0 >= worst.minimumSafeFt }) else {
+            return [start + ": este avión no llega tan alto (techo \(thousands(ceilingFt)) ft). Elegí otra ruta u otro avión."]
+        }
+        return [start + ": subí a \(safe >= 18_000 ? "FL\(safe / 100)" : "\(thousands(safe)) ft") o cambiá la ruta."]
     }
 
     // MARK: Nivel de crucero

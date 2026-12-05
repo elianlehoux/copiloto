@@ -287,6 +287,10 @@ struct ProfileRestrictionTests {
             aircraft: .boeing738, path: rutaNoroeste, originElevationFt: 18, destinationElevationFt: 1_604,
             minimumSafe: [TerrainSample(distanceNm: mitad, minimumSafeFt: 9_000)]))
         #expect(!bajo.warnings.contains { $0.contains("altura mínima segura") })
+        let cessna = FlightPlanCalculator.calculate(FlightPlanInput(
+            aircraft: .cessna172, path: rutaNoroeste, originElevationFt: 18, destinationElevationFt: 1_604,
+            minimumSafe: [TerrainSample(distanceNm: mitad, minimumSafeFt: 25_200)]))
+        #expect(cessna.warnings.contains { $0.contains("no llega tan alto") })
     }
 
     @Test func oMasAvisaSiNoLlega() throws {
