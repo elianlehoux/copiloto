@@ -1,0 +1,121 @@
+import Foundation
+import Testing
+import NavData
+@testable import NavIndex
+
+/// Arma un índice nuevo con los datos inventados en una carpeta temporal.
+func buildFixtureIndex() throws -> (NavIndex, URL) {
+    let fixtures = try #require(Bundle.module.url(forResource: "Fixtures", withExtension: nil))
+    let root = fixtures.appendingPathComponent("XPlane", isDirectory: true)
+    let folder = FileManager.default.temporaryDirectory
+        .appendingPathComponent("navindex-\(UUID().uuidString)", isDirectory: true)
+    let url = folder.appendingPathComponent("indice.sqlite")
+    try NavIndex.build(xplaneRoot: root, to: url)
+    return (try NavIndex(url: url), root)
+}
+
+@Suite("Índice de navegación")
+struct NavIndexTests {
+    @Test func armaYCuenta() throws {
+        let (index, root) = try buildFixtureIndex()
+        let info = index.info
+        #expect(info.cycle == "2401")
+        #expect(info.origin == "defaultData")
+        #expect(info.airportCount == 3)
+        #expect(info.navaidCount == 7)
+        #expect(info.fixCount == 5)
+        // ALFAA–BRAVO y BRAVO–CHARL se resuelven; BRAVO–SNT no (SNT no existe en los datos inventados).
+        #expect(info.airwaySegmentCount == 2)
+        #expect(info.unresolvedAirwaySegments == 1)
+        #expect(info.signature == (try NavIndex.signature(xplaneRoot: root)))
+    }
+
+    @Test func buscaPorCodigoExactoYPrefijo() throws {
+        let (index, _) = try buildFixtureIndex()
+        let exact = try index.search("XPRU")
+        #expect(exact.first?.ident == "XPRU")
+        #expect(exact.first?.kind == .airport)
+        // Código IATA.
+        #expect(try index.search("pru").first?.ident == "XPRU")
+        // Prefijo: PRV (VOR), PRN (NDB), PRD (DME).
+        let prefix = try index.search("PR")
+        #expect(Set(prefix.map(\.ident)).isSuperset(of: ["PRV", "PRN", "PRD"]))
+    }
+
+    @Test func buscaPorNombreSinAcentos() throws {
+        let (index, _) = try buildFixtureIndex()
+        // "Base de Hidroaviones de Prueba"
+        let byName = try index.search("hidroaviones")
+        #expect(byName.map(\.ident) == ["XAGU"])
+        // Ciudad, sin importar mayúsculas.
+        #expect(try index.search("ciudad prueba").first?.ident == "XPRU")
+        // Varias palabras: todas tienen que estar.
+        #expect(try index.search("helipuerto prueba").map(\.ident) == ["XHEL"])
+        #expect(try index.search("zzzz").isEmpty)
+    }
+
+    @Test func puntosPorZona() throws {
+        let (index, _) = try buildFixtureIndex()
+        let box = GeoBox(minLatitude: -35, maxLatitude: -34, minLongitude: -59, maxLongitude: -58)
+        let airports = try index.points(in: box, kinds: [.airport])
+        #expect(Set(airports.map(\.ident)) == ["XPRU", "XHEL", "XAGU"])
+        // El de pista pavimentada más larga va primero.
+        #expect(airports.first?.ident == "XPRU")
+        let navaids = try index.points(in: box, kinds: [.vor, .ndb, .dme])
+        #expect(Set(navaids.map(\.ident)) == ["PRV", "PRN", "PRD"])
+        let vor = try #require(navaids.first { $0.ident == "PRV" })
+        #expect(vor.detail == "115.30")
+        // Los puntos en ruta que usan aerovías tienen más rango.
+        let fixes = try index.points(in: GeoBox(minLatitude: -40, maxLatitude: -30, minLongitude: -65, maxLongitude: -55), kinds: [.fix], minRank: 10)
+        #expect(Set(fixes.map(\.ident)) == ["ALFAA", "BRAVO", "CHARL"])
+        // Fuera de la zona no aparece nada.
+        let empty = try index.points(in: GeoBox(minLatitude: 10, maxLatitude: 20, minLongitude: 10, maxLongitude: 20), kinds: Set(NavPoint.Kind.allCases))
+        #expect(empty.isEmpty)
+    }
+
+    @Test func aerovíasPorZona() throws {
+        let (index, _) = try buildFixtureIndex()
+        let box = GeoBox(minLatitude: -34, maxLatitude: -32, minLongitude: -62, maxLongitude: -60)
+        let lines = try index.airways(in: box)
+        #expect(lines.count == 2)
+        let high = try index.airways(in: box, high: true)
+        #expect(high.map(\.names) == [["UW10", "UL780"]])
+        #expect(high.first?.baseFL == 245)
+        #expect(high.first?.topFL == 460)
+    }
+
+    @Test func aeropuertoCompleto() throws {
+        let (index, _) = try buildFixtureIndex()
+        let apt = try #require(try index.airport("xpru"))
+        #expect(apt.name == "Aeropuerto de Prueba")
+        #expect(apt.iata == "PRU")
+        #expect(apt.transitionAltitudeFt == 3000)
+        #expect(apt.runways.map(\.name) == ["13/31"])
+        #expect(apt.runways.first?.ends.first?.displacedThresholdM == 100)
+        #expect(apt.ramps.map(\.name) == ["1A", "Puesto aviación general"])
+        #expect(apt.ramps.first?.aircraftTypes == ["heavy", "jets"])
+        #expect(apt.frequencies.count == 4)
+        #expect(apt.datum == Coordinate(latitude: -34.56, longitude: -58.415))
+        #expect(try index.airport("NOEX") == nil)
+    }
+
+    @Test func cajaQueCruzaElAntimeridiano() {
+        let box = GeoBox(center: Coordinate(latitude: 0, longitude: 179), latitudeDelta: 10, longitudeDelta: 10)
+        #expect(box.minLongitude == 174)
+        #expect(box.maxLongitude == -176)
+        #expect(box.parts.count == 2)
+    }
+
+    @Test func detectaSiEstaAlDia() throws {
+        let fixtures = try #require(Bundle.module.url(forResource: "Fixtures", withExtension: nil))
+        let root = fixtures.appendingPathComponent("XPlane", isDirectory: true)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("navindex-\(UUID().uuidString)/i.sqlite")
+        #expect(!NavIndex.isUpToDate(at: url, xplaneRoot: root))
+        try NavIndex.build(xplaneRoot: root, to: url)
+        #expect(NavIndex.isUpToDate(at: url, xplaneRoot: root))
+    }
+
+    @Test func palabrasDeBusqueda() {
+        #expect(NavIndex.searchTokens("Córdoba, Ing. Taravella") == ["cordoba", "ing", "taravella"])
+    }
+}

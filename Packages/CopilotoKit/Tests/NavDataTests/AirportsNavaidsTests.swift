@@ -124,6 +124,13 @@ struct AirportTests {
         #expect(result.airports[0].icao == "XWIN")
     }
 
+    @Test func puestoSinNombre() throws {
+        let text = "I\n1200 Version\n\n1 10 0 0 XSIN Sin nombre\n1300 -34.5 -58.4 90.0 tie_down props \n99\n"
+        let result = AirportParser.parse(Data(text.utf8))
+        #expect(result.skippedCount == 0)
+        #expect(result.airports[0].ramps.first?.name == "")
+    }
+
     @Test func distanciaGeodesica() {
         // Aeroparque a Córdoba: unos 350 NM.
         let d = Geo.distanceNm(

@@ -1,5 +1,6 @@
 import Foundation
 import NavData
+import NavIndex
 import XPlaneBridge
 
 // Pruebas de concepto de la fase 0, desde la Terminal.
@@ -13,6 +14,8 @@ Uso:
       Lee los datos de navegación (puntos, aerovías, procedimientos y ciclo AIRAC).
   xpcheck aeropuertos <carpeta de X-Plane 12> [--aeropuerto SABE]
       Lee radioayudas y aeropuertos (pistas, puestos, frecuencias).
+  xpcheck indice <carpeta de X-Plane 12> [--salida archivo] [--forzar] [--buscar texto]
+      Arma el índice de búsqueda y mapa, y mide qué tan rápido responde.
   xpcheck xplane [--puerto 8086]
       Se conecta a X-Plane abierto y muestra la versión y la posición del avión.
 """
@@ -118,6 +121,62 @@ func runAirports(_ args: [String]) -> Int32 {
     }
 }
 
+func runIndex(_ args: [String]) -> Int32 {
+    guard let path = args.first(where: { !$0.hasPrefix("--") }) else {
+        print(usage)
+        return 2
+    }
+    let root = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
+    let output = URL(fileURLWithPath: ((option("--salida", in: args) ?? "~/Library/Caches/copiloto-xplane/indice.sqlite") as NSString).expandingTildeInPath)
+    let clock = ContinuousClock()
+    do {
+        if NavIndex.isUpToDate(at: output, xplaneRoot: root), !args.contains("--forzar") {
+            print("✓ El índice ya está al día: \(output.path)")
+        } else {
+            let start = clock.now
+            let info = try NavIndex.build(xplaneRoot: root, to: output) { step in
+                print("  \(step)… \(seconds((clock.now - start).inSeconds))")
+            }
+            print("✓ Índice armado en \(seconds((clock.now - start).inSeconds)): \(format(info.airportCount)) aeropuertos, \(format(info.navaidCount)) radioayudas, \(format(info.fixCount)) puntos, \(format(info.airwaySegmentCount)) tramos de aerovía")
+            if info.unresolvedAirwaySegments > 0 {
+                print("  ⚠︎ \(format(info.unresolvedAirwaySegments)) tramos de aerovía con extremos que no encontré")
+            }
+        }
+        let size = (try? FileManager.default.attributesOfItem(atPath: output.path)[.size] as? NSNumber)?.intValue ?? 0
+        print("✓ Tamaño: \(format(size / 1_048_576)) MB")
+
+        var opened: NavIndex!
+        let openTime = try clock.measure { opened = try NavIndex(url: output) }
+        print("✓ Abre en \(String(format: "%.1f ms", openTime.inSeconds * 1000)), ciclo \(opened.info.cycle ?? "?")")
+
+        let queries = args.indices.filter { args[$0] == "--buscar" && $0 + 1 < args.count }.map { args[$0 + 1] }
+        for q in queries.isEmpty ? ["SABE", "aeroparque", "cordoba", "ATOVO", "EZE"] : queries {
+            var results: [NavPoint] = []
+            let t = try clock.measure { results = try opened.search(q, limit: 5) }
+            let list = results.map { "\($0.ident) (\($0.name.prefix(28)))" }.joined(separator: ", ")
+            print("  Buscar «\(q)»: \(String(format: "%.1f ms", t.inSeconds * 1000)) → \(list.isEmpty ? "nada" : list)")
+        }
+
+        // Una vista típica del mapa: Buenos Aires–Córdoba.
+        let box = GeoBox(minLatitude: -35.5, maxLatitude: -30.5, minLongitude: -65.5, maxLongitude: -57.5)
+        var pts: [NavPoint] = []
+        var lines: [AirwayLine] = []
+        let mapTime = try clock.measure {
+            pts = try opened.points(in: box, kinds: [.airport, .vor, .ndb, .fix], minRank: 10, limit: 800)
+            lines = try opened.airways(in: box)
+        }
+        print("✓ Zona Buenos Aires–Córdoba: \(pts.count) puntos y \(lines.count) tramos en \(String(format: "%.1f ms", mapTime.inSeconds * 1000))")
+        if let apt = try opened.airport("SABE") {
+            print("✓ SABE desde el índice: \(apt.runways.count) pista, \(apt.ramps.count) puestos, \(apt.frequencies.count) frecuencias")
+        }
+        print("\nPrueba del índice: OK")
+        return 0
+    } catch {
+        print("✗ \(error)")
+        return 1
+    }
+}
+
 func runXPlane(_ args: [String]) async -> Int32 {
     let port = option("--puerto", in: args).flatMap(Int.init) ?? XPlaneWebAPI.defaultPort
     let api = XPlaneWebAPI(port: port)
@@ -149,6 +208,7 @@ switch arguments.first {
 case "datos": status = runNavData(Array(arguments.dropFirst()))
 case "xplane": status = await runXPlane(Array(arguments.dropFirst()))
 case "aeropuertos": status = runAirports(Array(arguments.dropFirst()))
+case "indice": status = runIndex(Array(arguments.dropFirst()))
 default:
     print(usage)
     status = 2

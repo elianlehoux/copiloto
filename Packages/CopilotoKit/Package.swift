@@ -8,19 +8,39 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "NavData", targets: ["NavData"]),
+        .library(name: "NavIndex", targets: ["NavIndex"]),
         .library(name: "XPlaneBridge", targets: ["XPlaneBridge"]),
         .executable(name: "xpcheck", targets: ["xpcheck"]),
     ],
     targets: [
-        // Lee los datos de navegación de X-Plane: puntos, aerovías, procedimientos y ciclo AIRAC.
+        // Lee los datos de X-Plane: puntos, aerovías, radioayudas, aeropuertos, procedimientos y ciclo AIRAC.
         .target(name: "NavData"),
+        // SQLite del sistema para Linux (en macOS viene en el SDK).
+        .systemLibrary(
+            name: "CSQLite",
+            path: "Sources/CSQLite",
+            providers: [.apt(["libsqlite3-dev"])]
+        ),
+        // Índice en SQLite para buscar y dibujar el mapa rápido.
+        .target(
+            name: "NavIndex",
+            dependencies: [
+                "NavData",
+                .target(name: "CSQLite", condition: .when(platforms: [.linux])),
+            ]
+        ),
         // Habla con X-Plane por su Web API local (puerto 8086).
         .target(name: "XPlaneBridge"),
-        // Herramienta de línea de comandos para las pruebas de la fase 0.
-        .executableTarget(name: "xpcheck", dependencies: ["NavData", "XPlaneBridge"]),
+        // Herramienta de línea de comandos para probar todo desde la Terminal.
+        .executableTarget(name: "xpcheck", dependencies: ["NavData", "NavIndex", "XPlaneBridge"]),
         .testTarget(
             name: "NavDataTests",
             dependencies: ["NavData"],
+            resources: [.copy("Fixtures")]
+        ),
+        .testTarget(
+            name: "NavIndexTests",
+            dependencies: ["NavIndex", "NavData"],
             resources: [.copy("Fixtures")]
         ),
         .testTarget(name: "XPlaneBridgeTests", dependencies: ["XPlaneBridge"]),

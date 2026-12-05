@@ -372,13 +372,13 @@ public enum AirportParser {
         mutating func addRamp(_ line: Substring) -> Bool {
             guard current != nil else { return false }
             let f = whitespaceFields(line, maxFields: 7)
-            guard f.count >= 7, let lat = Double(f[1]), let lon = Double(f[2]), let heading = Double(f[3]) else {
+            guard f.count >= 6, let lat = Double(f[1]), let lon = Double(f[2]), let heading = Double(f[3]) else {
                 return false
             }
             let c = Coordinate(latitude: lat, longitude: lon)
             guard c.isValid else { return false }
             current?.ramps.append(Ramp(
-                name: String(f[6]),
+                name: f.count > 6 ? String(f[6]) : "",
                 coordinate: c,
                 headingTrue: heading,
                 type: String(f[4]),
