@@ -35,6 +35,12 @@ Así se probó la guía: `ls_1l` carga el plan, `legs`/`next` recorren los punto
 - El FMC muestra las aproximaciones como RNV05, ILS19-X, VDM23-Y, LOC19-Y (en los CIFP: R05, I19-X…).
 - La app decía «al releerlo no coincide» al guardar el .fms: comparaba coordenadas con más de 6 decimales. Ahora compara el texto.
 
+## Liviano, lindo y con guía (5-dic)
+
+- Consumo: antes 120–150 % de CPU y picos de 20 GB al prender Aerovías; ahora 1–2 % y ~270 MB, también conectado a X-Plane. Regla: lo que cambia cada segundo (avión, avance) va en vistas chicas encima del mapa y del perfil, nunca adentro del `Map` ni en el body de `CabinaView`. Las aerovías se unen en pocas líneas (`AirwayChains`).
+- Diseño «Nítido» (opción A, elegida por Elian): `Estilo.swift` con `tarjeta()`, `cajita()`, `TituloTarjeta`, `Dato`, `Chip`, `BarraFina`.
+- Guía de uso (`Tutorial.swift`): 15 pasos que iluminan cada parte. Sale sola la primera vez (`tutorialVisto` en UserDefaults), se abre con el botón ? o Ayuda › Cómo usar Copiloto (⌘?). Si hace falta una ruta, busca una de ejemplo. `COPILOTO_TUTORIAL=<n>` la abre en el paso n sin marcarla como vista.
+
 ## Falta
 
 - Volar el SABE→SACO entero siguiendo la guía (despegue, VNAV, aproximación).
