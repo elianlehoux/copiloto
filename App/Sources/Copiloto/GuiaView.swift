@@ -53,7 +53,14 @@ struct TarjetaGuia: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-        .onAppear { if abiertas.isEmpty, let primera = secciones.first { abiertas = [primera.id] } }
+        .onAppear {
+            // En las capturas de prueba (COPILOTO_VER=guia) se abre todo.
+            if ProcessInfo.processInfo.environment["COPILOTO_VER"] == "guia" {
+                abiertas = Set(secciones.map(\.id))
+            } else if abiertas.isEmpty, let primera = secciones.first {
+                abiertas = [primera.id]
+            }
+        }
     }
 
     private func abierta(_ id: String) -> Binding<Bool> {
@@ -74,6 +81,7 @@ private struct FilaPaso: View {
             Image(systemName: hecho ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(hecho ? Color.green : Color.secondary)
             VStack(alignment: .leading, spacing: 2) {
+                let largo = (paso.value?.count ?? 0) > 11
                 HStack(alignment: .firstTextBaseline) {
                     Text(paso.text)
                         .font(.callout)
@@ -81,16 +89,9 @@ private struct FilaPaso: View {
                         .foregroundStyle(hecho ? .secondary : .primary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 6)
-                    if let valor = paso.value {
-                        Text(valor)
-                            .font(.system(.callout, design: .monospaced).weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
-                            .textSelection(.enabled)
-                    }
+                    if let valor = paso.value, !largo { Valor(texto: valor) }
                 }
+                if let valor = paso.value, largo { Valor(texto: valor) }
                 if let detalle = paso.detail {
                     Text(detalle)
                         .font(.caption)
@@ -99,5 +100,19 @@ private struct FilaPaso: View {
                 }
             }
         }
+    }
+}
+
+private struct Valor: View {
+    let texto: String
+
+    var body: some View {
+        Text(texto)
+            .font(.system(.callout, design: .monospaced).weight(.semibold))
+            .foregroundStyle(Color.accentColor)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
+            .textSelection(.enabled)
     }
 }
