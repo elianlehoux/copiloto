@@ -3,16 +3,28 @@ import SwiftUI
 /// Capas del mapa que se pueden prender y apagar.
 struct Capas: Equatable {
     var ruta = true
+    var aeropuertos = true
+    var radioayudas = true
     var puntos = true
+    var aerovias = true
     var avion = true
     var relieve = false
 }
 
 /// La ventana principal, con la estructura "Cabina": chat a la izquierda, mapa al centro
-/// y, en esta fase, el panel de pruebas a la derecha (después ahí va el plan de vuelo).
+/// y a la derecha la ficha del lugar elegido (después ahí va el plan de vuelo) o las pruebas.
 struct CabinaView: View {
+    enum PanelDerecho: String, CaseIterable, Identifiable {
+        case lugar = "Lugar"
+        case pruebas = "Pruebas"
+        var id: String { rawValue }
+    }
+
     @State private var capas = Capas()
+    @State private var panel: PanelDerecho = .lugar
     @AppStorage("tema") private var tema: Tema = .sistema
+    @Environment(NavegacionModel.self) private var nav
+    @Environment(PruebasModel.self) private var pruebas
 
     var body: some View {
         HStack(spacing: 0) {
@@ -23,13 +35,29 @@ struct CabinaView: View {
                 MapaView(capas: capas)
                 CapasPanel(capas: $capas)
                     .padding(12)
+                BuscadorView()
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .topTrailing)
+                    .padding(.trailing, 44)
             }
             Divider()
-            PruebasView()
-                .frame(width: 360)
+            VStack(spacing: 0) {
+                Picker("Panel", selection: $panel) {
+                    ForEach(PanelDerecho.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(10)
+                Divider()
+                switch panel {
+                case .lugar: DetalleLugarView()
+                case .pruebas: PruebasView()
+                }
+            }
+            .frame(width: 360)
         }
         .navigationTitle("Copiloto")
-        .navigationSubtitle("Fase 0 · pruebas de concepto")
+        .navigationSubtitle("Fase 1 · mapa y búsqueda")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Picker("Tema", selection: $tema) {
@@ -38,6 +66,15 @@ struct CabinaView: View {
                 .pickerStyle(.segmented)
                 .help("Modo claro, oscuro o el de la Mac")
             }
+        }
+        .task {
+            nav.preparar(carpeta: pruebas.carpetaXPlane)
+        }
+        .onChange(of: pruebas.carpetaXPlane) { _, nueva in
+            nav.preparar(carpeta: nueva)
+        }
+        .onChange(of: nav.seleccionado?.id) { _, nuevo in
+            if nuevo != nil { panel = .lugar }
         }
     }
 }
@@ -74,7 +111,10 @@ private struct CapasPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Capas").font(.caption).foregroundStyle(.secondary)
             Toggle("Ruta", isOn: $capas.ruta)
+            Toggle("Aeropuertos", isOn: $capas.aeropuertos)
+            Toggle("Radioayudas", isOn: $capas.radioayudas)
             Toggle("Puntos", isOn: $capas.puntos)
+            Toggle("Aerovías", isOn: $capas.aerovias)
             Toggle("Avión", isOn: $capas.avion)
             Toggle("Relieve", isOn: $capas.relieve)
         }

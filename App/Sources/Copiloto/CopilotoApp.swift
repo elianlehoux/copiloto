@@ -5,12 +5,14 @@ import SwiftUI
 struct CopilotoApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var pruebas = PruebasModel()
+    @State private var nav = NavegacionModel()
     @AppStorage("tema") private var tema: Tema = .sistema
 
     var body: some Scene {
         WindowGroup("Copiloto") {
             CabinaView()
                 .environment(pruebas)
+                .environment(nav)
                 .preferredColorScheme(tema.colorScheme)
                 .frame(minWidth: 1100, minHeight: 700)
         }

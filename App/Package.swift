@@ -17,6 +17,7 @@ let package = Package(
             name: "Copiloto",
             dependencies: [
                 .product(name: "NavData", package: "CopilotoKit"),
+                .product(name: "NavIndex", package: "CopilotoKit"),
                 .product(name: "XPlaneBridge", package: "CopilotoKit"),
             ]
         ),
