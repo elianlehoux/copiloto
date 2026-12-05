@@ -11,15 +11,17 @@ Estado al 5 de diciembre de 2026 (noche). Todo funciona sin IA.
 | Exportar e importar .fms v11 (FMC, G1000) | `RouteEngine/FMSFile.swift` | ✅ se relee igual; falta probarlo en X-Plane |
 | Aviones de X-Plane: 737-800, A330-300, Cessna 172 | `PlanEngine/AircraftProfile.swift` | 🟡 valores iniciales, falta calibrar con vuelos |
 | Nivel de crucero (regla semicircular, techo, distancia) | `PlanEngine/FlightPlanCalculator.swift` | ✅ |
-| Perfil vertical con TOC y TOD | idem | ✅ sin viento |
-| Combustible (rodaje, viaje, 5 %, alternativo, reserva 30 min) y pesos en kg | idem | ✅ sin viento |
-| Alternativo más cercano con pista suficiente | `PlanEngine/AlternatePicker.swift` | ✅ falta mirar el clima |
+| Perfil vertical con TOC y TOD | idem | ✅ con viento |
+| Combustible (rodaje, viaje, 5 %, alternativo, reserva 30 min) y pesos en kg | idem | ✅ con viento |
+| Alternativo: cercano, comercial, pista larga | `PlanEngine/AlternatePicker.swift` | ✅ SAEZ para SABE; falta mirar el clima |
 | Aproximación (ILS > LOC > RNAV > VOR > NDB) | `PlanEngine/ProcedureChoice.swift` | ✅ |
 | Pista por viento de frente (límite de cruzado por avión) | `PlanEngine/RunwayWind.swift` | ✅ |
 | METAR de aviationweather.gov con caché de 10 min | `Weather/Metar.swift` | ✅ |
+| Viento en altura (Open-Meteo, niveles de presión) sobre la ruta | `Weather/WindsAloft.swift`, `PlanEngine/WindComponent.swift` | ✅ ~33 kt de frente hacia el oeste |
+| Botón "Volar en X-Plane": avión en el puesto, combustible por tanque, carga por estación | `XPlaneBridge/FlightStart.swift` | 🟡 compila; falta probarlo en X-Plane |
 | Panel Ruta en la app, perfil vertical, clima, guardar .fms | `App/Sources/Copiloto/Ruta*.swift`, `PerfilView.swift` | ✅ compila y anda en la Mac |
 
-73 pruebas automáticas, todas con datos inventados (nunca datos reales de X-Plane en el repo).
+84 pruebas automáticas, todas con datos inventados (nunca datos reales de X-Plane en el repo).
 
 ## Probar desde la Terminal
 
@@ -38,10 +40,9 @@ swift run -c release xpcheck ruta "…/X-Plane 12" SABE SACO --pista-salida 13 -
 
 ## Falta para cerrar la fase
 
-- Vientos en altura (Open-Meteo) para tiempo y combustible.
 - TAF y clima del alternativo.
 - Restricciones de altura y velocidad de SID y STAR en el perfil.
 - MORA/MSA en la validación.
 - V1, VR, V2 y flaps de referencia.
 - Calibrar consumos con vuelos reales en X-Plane y con SimBrief.
-- Probar el .fms en el FMC del 737 (de día, con la Mac en silencio).
+- Probar el .fms en el FMC del 737 y el botón "Volar en X-Plane" (de día, con la Mac en silencio).
