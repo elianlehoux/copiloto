@@ -81,7 +81,8 @@ struct TafTests {
         {"timeFrom":\(t0),"timeTo":\(t0 + 43_200),"fcstChange":null,"wdir":270,"wspd":10,"visib":"6+","clouds":[{"cover":"SCT","base":3000}]},
         {"timeFrom":\(t0 + 10_800),"timeTo":\(t0 + 43_200),"fcstChange":"BECMG","wdir":360,"wspd":15,"wgst":25,"visib":null,"clouds":[]},
         {"timeFrom":\(t0 + 21_600),"timeTo":\(t0 + 36_000),"fcstChange":"TEMPO","visib":1.9,"wxString":"RA","clouds":[{"cover":"BKN","base":800}]},
-        {"timeFrom":\(t0 + 43_200),"timeTo":\(t0 + 86_400),"fcstChange":"FM","wdir":"VRB","wspd":5,"visib":0.5,"wxString":"FG","clouds":[{"cover":"OVC","base":400}]}
+        {"timeFrom":\(t0 + 43_200),"timeTo":\(t0 + 86_400),"fcstChange":"FM","wdir":"VRB","wspd":5,"visib":0.5,"wxString":"FG","clouds":[{"cover":"OVC","base":400}]},
+        {"timeFrom":\(t0 + 64_800),"timeTo":\(t0 + 86_400),"fcstChange":"BECMG","visib":"6+","wxString":"NSW","clouds":[{"cover":"NSC","base":null}]}
       ]},
      {"icaoId":"XDES","rawTAF":"sin fcsts"}]
     """
@@ -104,7 +105,7 @@ struct TafTests {
 
     @Test func condicionesALaHora() throws {
         let t = try taf()
-        #expect(t.periods.count == 4)
+        #expect(t.periods.count == 5)
         let temprano = t.conditions(at: at(1))
         #expect(temprano.main?.windDirection == 270 && temprano.possible.isEmpty)
         #expect(t.worstCategory(at: at(1)) == .vfr)
@@ -120,6 +121,10 @@ struct TafTests {
         // FM: niebla.
         #expect(t.worstCategory(at: at(13)) == .lifr)
         #expect(t.conditions(at: at(13)).main?.summary.contains("niebla") == true)
+        // BECMG con NSW: se terminan los fenómenos y se abre.
+        let abre = try #require(t.conditions(at: at(20)).main)
+        #expect(abre.weather == "" && abre.ceilingFt == nil && abre.category == .vfr)
+        #expect(abre.summary == "viento variable 5 kt, sin techo, buena visibilidad")
         // Fuera de la validez, nada.
         #expect(t.worstCategory(at: at(30)) == nil)
     }

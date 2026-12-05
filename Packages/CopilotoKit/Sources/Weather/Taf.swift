@@ -45,7 +45,7 @@ public struct Taf: Hashable, Sendable {
         public var visibilitySM: Double?
         /// Base de la capa BKN, OVC o VV más baja.
         public var ceilingFt: Int?
-        /// Fenómenos ("RA", "TSRA", "BR"…).
+        /// Fenómenos ("RA", "TSRA", "BR"…). Vacío si el pronóstico dice que terminan (NSW).
         public var weather: String?
         /// Lo que dice de nubes (para el resumen): "NSC", "BKN008"…
         public var cloudText: String?
@@ -66,7 +66,7 @@ public struct Taf: Hashable, Sendable {
             if let w = weather, !w.isEmpty { parts.append(Taf.weatherText(w)) }
             if let c = ceilingFt {
                 parts.append("techo \(c) ft")
-            } else if let v = visibilitySM, v >= 6, weather == nil {
+            } else if let v = visibilitySM, v >= 6, (weather ?? "").isEmpty {
                 parts.append("sin techo, buena visibilidad")
             }
             if let v = visibilitySM, v < 6 { parts.append(String(format: "visibilidad %.0f km", v * 1.609)) }
@@ -149,7 +149,9 @@ public enum TafDecoder {
                 return Taf.Period(
                     from: Date(timeIntervalSince1970: a), to: Date(timeIntervalSince1970: b), change: change,
                     probability: f.probability, windDirection: f.wdir?.int, windSpeedKt: f.wspd, gustKt: f.wgst,
-                    visibilitySM: visibility, ceilingFt: ceiling, weather: f.wxString, cloudText: cloudText
+                    visibilitySM: visibility, ceilingFt: ceiling,
+                    weather: f.wxString.map { $0.replacingOccurrences(of: "NSW", with: "").trimmingCharacters(in: .whitespaces) },
+                    cloudText: cloudText
                 )
             }
             return Taf(icao: icao, raw: raw, validFrom: Date(timeIntervalSince1970: from), validTo: Date(timeIntervalSince1970: to), periods: periods)
