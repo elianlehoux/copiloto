@@ -31,6 +31,11 @@ struct CabinaView: View {
     @Environment(RutaModel.self) private var ruta
     @Environment(EnVivoModel.self) private var enVivo
 
+    private func avionEnPerfil(_ plan: FlightPlanResult) -> (distanciaNm: Double, alturaFt: Double)? {
+        guard let avance = enVivo.avance(en: ruta.rutaElegida), let p = enVivo.posicion else { return nil }
+        return (plan.distanceNm - avance.remainingNm, p.altitudeFt)
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             ChatPanel()
@@ -50,7 +55,7 @@ struct CabinaView: View {
                         .frame(maxWidth: .infinity, alignment: .top)
                 }
                 if capas.ruta, let plan = ruta.plan {
-                    PerfilView(plan: plan)
+                    PerfilView(plan: plan, avion: avionEnPerfil(plan))
                         .frame(height: 150)
                         .padding(.leading, 12)
                         .padding(.trailing, 70)

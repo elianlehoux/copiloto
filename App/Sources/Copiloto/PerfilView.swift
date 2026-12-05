@@ -6,6 +6,8 @@ import SwiftUI
 /// Las restricciones de la salida y la llegada van en violeta.
 struct PerfilView: View {
     let plan: FlightPlanResult
+    /// Dónde va el avión ahora (NM desde la salida y altura), si X-Plane está conectado.
+    var avion: (distanciaNm: Double, alturaFt: Double)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -54,6 +56,10 @@ struct PerfilView: View {
             }
             ForEach(marcas, id: \.offset) { i, p in
                 MarcaPerfil(punto: p, conNombre: conNombre.contains(i))
+            }
+            if let avion {
+                PointMark(x: .value("Distancia", min(max(0, avion.distanciaNm), plan.distanceNm)), y: .value("Altitud", avion.alturaFt))
+                    .symbol { Image(systemName: "airplane").font(.system(size: 13, weight: .bold)).foregroundStyle(.orange) }
             }
         }
         .chartYScale(domain: 0...(Double(plan.geometry.cruiseFt) * 1.3 + 500))
