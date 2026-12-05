@@ -1,4 +1,5 @@
 import NavData
+import PlanEngine
 import RouteEngine
 import SwiftUI
 
@@ -7,6 +8,9 @@ struct RutaView: View {
     @Environment(RutaModel.self) private var ruta
     @Environment(NavegacionModel.self) private var nav
     @Environment(PruebasModel.self) private var pruebas
+    @AppStorage("unidadPeso") private var unidadPeso: UnidadPeso = .kg
+
+    private func paso(_ ruta: RutaModel) -> Double { ruta.avion.category == .jet ? 100 : 5 }
 
     var body: some View {
         @Bindable var ruta = ruta
@@ -19,6 +23,9 @@ struct RutaView: View {
                     ForEach(Array(ruta.opciones.enumerated()), id: \.element.id) { i, opcion in
                         TarjetaRuta(opcion: opcion, numero: i + 1, elegida: i == ruta.elegida, distanciaBase: base)
                             .onTapGesture { ruta.elegir(i, nav: nav) }
+                    }
+                    if let plan = ruta.plan {
+                        TarjetaPlan(plan: plan, llegada: ruta.llegada)
                     }
                     if let elegida = ruta.rutaElegida {
                         ComoSeLee(opcion: elegida)
@@ -42,15 +49,47 @@ struct RutaView: View {
                 .help("Invertir origen y destino")
                 CampoAeropuerto(titulo: "Hasta", texto: $ruta.destino)
             }
+            Picker("Avión", selection: Binding(get: { ruta.avion.id }, set: { id in
+                if let a = AircraftProfile.named(id) { ruta.avion = a }
+            })) {
+                ForEach(AircraftProfile.builtIn) { Text($0.nombreCorto).tag($0.id) }
+            }
+            .pickerStyle(.segmented)
+            .help("Los aviones que trae X-Plane 12")
             HStack {
                 Text("Crucero").foregroundStyle(.secondary)
                 Spacer()
-                Text("FL\(ruta.nivel)")
-                    .font(.body.monospacedDigit().weight(.semibold))
-                Stepper("Nivel de crucero", value: $ruta.nivel, in: 50...410, step: 10)
-                    .labelsHidden()
+                if let manual = ruta.nivelManual {
+                    Text("FL\(manual)")
+                        .font(.body.monospacedDigit().weight(.semibold))
+                    Stepper("Nivel de crucero", value: Binding(get: { manual }, set: { ruta.nivelManual = $0 }),
+                            in: 30...(ruta.avion.ceilingFt / 100), step: 10)
+                        .labelsHidden()
+                    Button("Auto") { ruta.nivelManual = nil }
+                        .controlSize(.small)
+                } else {
+                    Text(ruta.plan.map { "Auto · FL\($0.cruiseFL)" } ?? "Automático")
+                        .font(.body.monospacedDigit().weight(.semibold))
+                    Button("Elegir") { ruta.nivelManual = ruta.plan?.cruiseFL ?? ruta.nivelParaRuta }
+                        .controlSize(.small)
+                }
             }
-            .help("Nivel de vuelo: FL350 son unos 35.000 pies. Más alto conviene en vuelos largos; abajo de FL245 se prefieren aerovías bajas.")
+            .help("Nivel de vuelo: FL350 son unos 35.000 pies. En automático el copiloto elige el más alto que conviene según la distancia, el avión y la regla semicircular (hacia el este impares, hacia el oeste pares).")
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text("Carga").foregroundStyle(.secondary)
+                    Spacer()
+                    Text(Peso.texto(kg: ruta.cargaEfectivaKg, unidad: unidadPeso))
+                        .font(.body.monospacedDigit().weight(.semibold))
+                }
+                Slider(value: Binding(get: { ruta.cargaEfectivaKg }, set: { ruta.cargaKg = ($0 / paso(ruta)).rounded() * paso(ruta) }),
+                       in: 0...max(1, ruta.cargaMaximaKg))
+                    .controlSize(.small)
+                Text(ruta.avion.category == .jet
+                     ? "Pasajeros con equipaje y carga: unos \(Int(ruta.cargaEfectivaKg / 95)) pasajeros"
+                     : "Piloto, pasajeros y equipaje")
+                    .font(.caption2).foregroundStyle(.tertiary)
+            }
             if !ruta.pistasOrigen.isEmpty {
                 Picker("Pista de salida", selection: $ruta.pistaSalida) {
                     Text("Cualquiera").tag(String?.none)
@@ -196,5 +235,138 @@ private struct ComoSeLee: View {
         }
         .padding(12)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// Nivel, tiempo, alternativo, llegada, combustible y pesos del plan elegido.
+private struct TarjetaPlan: View {
+    let plan: FlightPlanResult
+    let llegada: (pista: String?, aproximacion: Procedure?)
+    @AppStorage("unidadPeso") private var unidad: UnidadPeso = .kg
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Plan con el \(plan.aircraft.nombreCorto)", systemImage: "list.bullet.clipboard")
+                    .font(.headline)
+                Spacer()
+                Picker("Unidad de peso", selection: $unidad) {
+                    ForEach(UnidadPeso.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 80)
+                .controlSize(.small)
+                .help("Kilos o libras. Siempre ves la otra unidad abajo, más chica.")
+            }
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 5) {
+                fila("Nivel", "FL\(plan.cruiseFL)" + (plan.cruiseFL * 100 == plan.suggestedCruiseFt ? "" : " (sugerido FL\(plan.suggestedCruiseFt / 100))"))
+                fila("Tiempo de vuelo", Self.duracion(plan.flightMinutes))
+                fila("Distancia", "\(Int(plan.distanceNm.rounded())) NM")
+                fila("Ascenso", "\(Int(plan.geometry.climbNm)) NM · \(Int(plan.geometry.climbMinutes)) min")
+                fila("Descenso", "empieza a \(Int(plan.geometry.descentNm)) NM del destino")
+                if let pista = llegada.pista {
+                    let app = llegada.aproximacion.map { "\(ApproachKind(ident: $0.ident).name) \($0.ident)" } ?? "visual"
+                    fila("Llegada", "pista \(pista) · \(app)")
+                }
+                if let alt = plan.alternate {
+                    fila("Alternativo", "\(alt.ident) · \(Int(alt.distanceNm)) NM")
+                }
+            }
+            .font(.callout)
+
+            Divider()
+            Text("Combustible").font(.subheadline.weight(.semibold))
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+                filaPeso("Rodaje", plan.fuel.taxiKg)
+                filaPeso("Viaje", plan.fuel.tripKg)
+                filaPeso("Contingencia (5 %)", plan.fuel.contingencyKg)
+                filaPeso("Alternativo", plan.fuel.alternateKg)
+                filaPeso("Reserva final (\(Int(plan.aircraft.finalReserveMinutes)) min)", plan.fuel.finalReserveKg)
+                if plan.fuel.extraKg > 0 { filaPeso("Extra", plan.fuel.extraKg) }
+                Divider().gridCellColumns(2)
+                filaPeso("Total a cargar", plan.fuel.blockKg, destacado: true)
+            }
+            .font(.callout)
+            Text("Sin viento todavía: el viento real llega con el clima. Es una estimación para practicar.")
+                .font(.caption2).foregroundStyle(.tertiary)
+
+            Divider()
+            Text("Pesos").font(.subheadline.weight(.semibold))
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+                filaPeso("Sin combustible (ZFW)", plan.weights.zeroFuelKg, maximo: plan.aircraft.maxZeroFuelKg)
+                filaPeso("Despegue (TOW)", plan.weights.takeoffKg, maximo: plan.aircraft.maxTakeoffKg)
+                filaPeso("Aterrizaje (LW)", plan.weights.landingKg, maximo: plan.aircraft.maxLandingKg)
+            }
+            .font(.callout)
+
+            ForEach(plan.warnings, id: \.self) { aviso in
+                Label(aviso, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func fila(_ titulo: String, _ valor: String) -> some View {
+        GridRow {
+            Text(titulo).foregroundStyle(.secondary)
+            Text(valor).monospacedDigit()
+        }
+    }
+
+    private func filaPeso(_ titulo: String, _ kg: Double, destacado: Bool = false, maximo: Double? = nil) -> some View {
+        GridRow {
+            Text(titulo).foregroundStyle(destacado ? .primary : .secondary)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(Peso.texto(kg: kg, unidad: unidad))
+                    .monospacedDigit()
+                    .fontWeight(destacado ? .bold : .regular)
+                    .foregroundStyle(maximo.map { kg > $0 } == true ? Color.orange : Color.primary)
+                Text(Peso.equivalente(kg: kg, unidad: unidad) + (maximo.map { " · máx. \(Peso.texto(kg: $0, unidad: unidad))" } ?? ""))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    static func duracion(_ minutos: Double) -> String {
+        let m = Int(minutos.rounded())
+        return m >= 60 ? "\(m / 60) h \(String(format: "%02d", m % 60)) min" : "\(m) min"
+    }
+}
+
+/// Unidad de peso preferida. Siempre se muestra la otra como equivalente.
+enum UnidadPeso: String, CaseIterable, Identifiable {
+    case kg, lb
+    var id: String { rawValue }
+}
+
+enum Peso {
+    static let librasPorKilo = 2.20462
+
+    static func texto(kg: Double, unidad: UnidadPeso) -> String {
+        switch unidad {
+        case .kg: return FlightPlanCalculator.kg(kg)
+        case .lb: return "\(FlightPlanCalculator.thousands(Int((kg * librasPorKilo).rounded()))) lb"
+        }
+    }
+
+    static func equivalente(kg: Double, unidad: UnidadPeso) -> String {
+        texto(kg: kg, unidad: unidad == .kg ? .lb : .kg)
+    }
+}
+
+extension AircraftProfile {
+    var nombreCorto: String {
+        switch id {
+        case "B738": return "737-800"
+        case "A333": return "A330"
+        case "C172": return "Cessna 172"
+        default: return name
+        }
     }
 }

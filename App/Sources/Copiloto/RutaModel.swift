@@ -4,6 +4,7 @@ import MapKit
 import NavData
 import NavIndex
 import Observation
+import PlanEngine
 import RouteEngine
 import SwiftUI
 
@@ -20,10 +21,24 @@ final class RutaModel {
 
     var origen = "SABE"
     var destino = "SACO"
-    /// Nivel de crucero en cientos de pies (350 = FL350).
-    var nivel = 350
+    /// Nivel de crucero en cientos de pies (350 = FL350), si lo elige el usuario.
+    var nivelManual: Int?
     var pistaSalida: String?
     var pistaLlegada: String?
+    var avion: AircraftProfile = AircraftProfile.named(UserDefaults.standard.string(forKey: "avion") ?? "") ?? .boeing738 {
+        didSet {
+            UserDefaults.standard.set(avion.id, forKey: "avion")
+            if avion.id != oldValue.id { cargaKg = nil }
+        }
+    }
+    /// Pasajeros y carga; `nil` usa la típica del avión.
+    var cargaKg: Double?
+
+    // Datos de los aeropuertos de la última búsqueda, para el plan.
+    private(set) var elevacionOrigen = 0
+    private(set) var elevacionDestino = 0
+    private(set) var alternativo: AlternateAirport?
+    private(set) var procedimientosDestino: AirportProcedures?
 
     private(set) var estado: Estado = .inactivo
     private(set) var opciones: [RouteOption] = []
@@ -38,6 +53,29 @@ final class RutaModel {
     private var pruebaHecha = false
 
     var rutaElegida: RouteOption? { opciones.indices.contains(elegida) ? opciones[elegida] : nil }
+
+    /// Nivel para buscar rutas: el elegido, o uno típico del avión (decide aerovías altas o bajas).
+    var nivelParaRuta: Int { nivelManual ?? (avion.category == .jet ? 350 : 80) }
+
+    var cargaEfectivaKg: Double { cargaKg ?? avion.typicalPayloadKg }
+    var cargaMaximaKg: Double { avion.maxZeroFuelKg - avion.operatingEmptyKg }
+
+    /// El plan de la ruta elegida. Es un cálculo de microsegundos: se rehace con cada cambio.
+    var plan: FlightPlanResult? {
+        guard let r = rutaElegida else { return nil }
+        return FlightPlanCalculator.calculate(FlightPlanInput(
+            aircraft: avion, route: r,
+            originElevationFt: elevacionOrigen, destinationElevationFt: elevacionDestino,
+            cruiseFt: nivelManual.map { $0 * 100 }, payloadKg: cargaKg, alternate: alternativo
+        ))
+    }
+
+    /// Pista de llegada y aproximación para la ruta elegida.
+    var llegada: (pista: String?, aproximacion: Procedure?) {
+        guard let procs = procedimientosDestino else { return (pistaLlegada, nil) }
+        let pista = pistaLlegada ?? ProcedureChoice.arrivalRunway(in: procs, starRunways: rutaElegida?.star?.runways ?? [])
+        return (pista, ProcedureChoice.bestApproach(in: procs, runway: pista))
+    }
 
     var calculando: Bool {
         if case .calculando = estado { return true }
@@ -85,7 +123,8 @@ final class RutaModel {
         let existente = planificadorDe == id ? planificador : nil
         estado = .calculando(existente == nil ? "Armando la red de aerovías…" : "Buscando rutas…")
         let textoOrigen = origen, textoDestino = destino
-        let nivel = nivel, ps = pistaSalida, pl = pistaLlegada
+        let nivel = nivelParaRuta, ps = pistaSalida, pl = pistaLlegada
+        let pistaMinima = avion.minRunwayM
 
         Task {
             do {
@@ -102,10 +141,17 @@ final class RutaModel {
                         departureRunway: ps, arrivalRunway: pl,
                         cruiseFL: nivel, alternatives: 3
                     ))
+                    let alternativo = try? AlternatePicker.pick(for: d, excluding: [o], minRunwayM: pistaMinima, in: indice)
+                    let procs = (try? Data(contentsOf: NavDataLocator.locate(xplaneRoot: carpeta).cifpFile(icao: d), options: .mappedIfSafe))
+                        .map { CIFPParser.parse($0, icao: d) }
                     return Resultado(
                         planificador: plan, origen: o, destino: d, opciones: opciones,
                         pistasOrigen: Self.pistas(de: o, en: indice),
-                        pistasDestino: Self.pistas(de: d, en: indice)
+                        pistasDestino: Self.pistas(de: d, en: indice),
+                        elevacionOrigen: (try? indice.airport(o))?.elevationFt ?? 0,
+                        elevacionDestino: (try? indice.airport(d))?.elevationFt ?? 0,
+                        alternativo: alternativo,
+                        procedimientosDestino: procs
                     )
                 }.value
                 planificador = r.planificador
@@ -114,6 +160,10 @@ final class RutaModel {
                 destino = r.destino
                 pistasOrigen = r.pistasOrigen
                 pistasDestino = r.pistasDestino
+                elevacionOrigen = r.elevacionOrigen
+                elevacionDestino = r.elevacionDestino
+                alternativo = r.alternativo
+                procedimientosDestino = r.procedimientosDestino
                 opciones = r.opciones
                 elegida = 0
                 estado = .listo
@@ -136,7 +186,7 @@ final class RutaModel {
         pruebaHecha = true
         origen = partes[0]
         destino = partes[1]
-        if partes.count >= 3, let fl = Int(partes[2]) { nivel = fl }
+        if partes.count >= 3, let fl = Int(partes[2]) { nivelManual = fl }
         pedidosDePanel += 1
         calcular(nav: nav, carpeta: carpeta)
     }
@@ -150,6 +200,10 @@ final class RutaModel {
         var opciones: [RouteOption]
         var pistasOrigen: [String]
         var pistasDestino: [String]
+        var elevacionOrigen: Int
+        var elevacionDestino: Int
+        var alternativo: AlternateAirport?
+        var procedimientosDestino: AirportProcedures?
     }
 
     /// Acepta el código OACI ("SACO"), el IATA ("COR") o el nombre ("córdoba").

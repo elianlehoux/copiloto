@@ -41,6 +41,14 @@ struct CabinaView: View {
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .topTrailing)
                     .padding(.trailing, 44)
+                if capas.ruta, let plan = ruta.plan {
+                    PerfilView(plan: plan)
+                        .frame(height: 150)
+                        .padding(.leading, 12)
+                        .padding(.trailing, 70)
+                        .padding(.bottom, 12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                }
             }
             Divider()
             VStack(spacing: 0) {
