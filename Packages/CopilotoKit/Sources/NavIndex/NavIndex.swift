@@ -25,6 +25,8 @@ public struct NavPoint: Hashable, Sendable, Identifiable {
     /// Importancia para decidir qué mostrar con poco zoom: largo de pista en metros para
     /// aeropuertos, alcance para radioayudas, 10 para puntos usados por aerovías.
     public var rank: Int
+    /// IATA, o el designador local de la ANAC para aeródromos argentinos sin IATA ("VIC").
+    public var altIdent: String? = nil
 }
 
 /// Un tramo de aerovía listo para dibujar.
@@ -109,7 +111,7 @@ public enum NavIndexError: Error, CustomStringConvertible {
 /// aerovías por zona del mapa, y aeropuertos completos. Se arma una vez por cada versión
 /// de los datos de X-Plane (tarda unos segundos) y después abre al instante.
 public final class NavIndex: @unchecked Sendable {
-    public static let schemaVersion = 2
+    public static let schemaVersion = 4
 
     let db: SQLiteDB
     private let lock = NSLock()
@@ -144,7 +146,7 @@ public final class NavIndex: @unchecked Sendable {
         return try body()
     }
 
-    static let pointColumns = "p.id, p.kind, p.ident, p.name, p.region, p.lat, p.lon, p.detail, p.rank"
+    static let pointColumns = "p.id, p.kind, p.ident, p.name, p.region, p.lat, p.lon, p.detail, p.rank, p.alt_ident"
 
     static func point(_ row: Statement.Row) -> NavPoint? {
         guard let kind = NavPoint.Kind(rawValue: row.int(1)) else { return nil }
@@ -156,7 +158,8 @@ public final class NavIndex: @unchecked Sendable {
             region: row.text(4) ?? "",
             coordinate: Coordinate(latitude: row.double(5), longitude: row.double(6)),
             detail: row.text(7),
-            rank: row.int(8)
+            rank: row.int(8),
+            altIdent: row.text(9)
         )
     }
 
@@ -267,6 +270,24 @@ public final class NavIndex: @unchecked Sendable {
         }
     }
 
+    /// Declinación magnética cerca de un lugar (este positivo), según los VOR más cercanos.
+    /// Rumbo magnético = rumbo verdadero − declinación.
+    public func magneticVariation(at c: Coordinate) -> Double? {
+        try? locked {
+            var values: [Double] = []
+            let scale = cos(c.latitude * .pi / 180)
+            try db.prepare("""
+                SELECT variation FROM variations
+                WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
+                ORDER BY (lat - ?) * (lat - ?) + (lon - ?) * (lon - ?) * ? LIMIT 3
+                """).query([.double(c.latitude - 5), .double(c.latitude + 5), .double(c.longitude - 7), .double(c.longitude + 7),
+                            .double(c.latitude), .double(c.latitude), .double(c.longitude), .double(c.longitude), .double(scale * scale)]) { row in
+                values.append(row.double(0))
+            }
+            return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
+        }
+    }
+
     /// Un punto por código y región OACI (los procedimientos los nombran así).
     /// Si hay varios con el mismo código, prefiere puntos en ruta y VOR.
     public func waypoint(ident: String, region: String?) throws -> NavPoint? {
@@ -318,7 +339,9 @@ public final class NavIndex: @unchecked Sendable {
                 try db.prepare("""
                     SELECT \(NavIndex.pointColumns) FROM points_fts f JOIN points p ON p.id = f.rowid
                     WHERE points_fts MATCH ? ORDER BY p.kind, p.rank DESC LIMIT ?
-                    """).query([.text(match), .int(limit * 2)]) { row in
+                    """).query([.text(match), .int(near == nil ? limit * 2 : max(limit * 2, 400))]) { row in
+                    // Con punto de referencia se traen más, así un aeródromo chico cercano (Rafaela)
+                    // no queda afuera por los grandes del otro lado del mundo antes de ordenar por distancia.
                     if let p = NavIndex.point(row), seen.insert(p.id).inserted { byName.append(p) }
                 }
             }

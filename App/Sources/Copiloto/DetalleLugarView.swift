@@ -66,7 +66,7 @@ struct DetalleLugarView: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(p.ident).font(.title.weight(.bold)).monospaced()
-                if let iata = nav.aeropuerto?.iata { Text(iata).font(.title3).foregroundStyle(.secondary) }
+                if let iata = p.altIdent ?? nav.aeropuerto?.iata { Text(iata).font(.title3).foregroundStyle(.secondary) }
             }
             if !p.name.isEmpty, p.name != p.ident {
                 Text(p.name).font(.headline)
@@ -81,6 +81,13 @@ struct DetalleLugarView: View {
                     Button { ruta.llegarA(p.ident) } label: {
                         Label("Llegar acá", systemImage: "airplane.arrival")
                     }
+                }
+                .controlSize(.small)
+                .padding(.top, 6)
+            }
+            if [.airport, .vor, .ndb, .fix].contains(p.kind) {
+                Button { ruta.pasarPor(p.altIdent ?? p.ident) } label: {
+                    Label("Pasar por acá", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                 }
                 .controlSize(.small)
                 .padding(.top, 6)

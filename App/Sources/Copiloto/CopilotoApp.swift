@@ -9,7 +9,7 @@ struct CopilotoApp: App {
     @State private var ruta = RutaModel()
     @State private var enVivo = EnVivoModel()
     @State private var tutorial = TutorialModel()
-    @AppStorage("tema") private var tema: Tema = .sistema
+    @AppStorage("tema") private var tema: Tema = .oscuro
 
     var body: some Scene {
         WindowGroup("Copiloto") {

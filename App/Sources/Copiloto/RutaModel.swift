@@ -23,6 +23,15 @@ final class RutaModel {
 
     var origen = "SABE"
     var destino = "SACO"
+    /// Puntos por los que pasar, en orden: aeródromos (VIC), VOR o puntos. Pueden ser muchos
+    /// (puntos de control, navegación a la estima).
+    var puntosVia: [String] = []
+    /// Cómo se arma: automática por aerovías (con salida y llegada publicadas) o manual, directo de punto a punto.
+    /// Mientras está prendido, tocar el mapa suma puntos al recorrido.
+    var marcandoEnMapa = false
+    var manual = UserDefaults.standard.bool(forKey: "rutaManual") {
+        didSet { UserDefaults.standard.set(manual, forKey: "rutaManual") }
+    }
     /// Nivel de crucero en cientos de pies (350 = FL350), si lo elige el usuario.
     var nivelManual: Int?
     var pistaSalida: String?
@@ -91,11 +100,45 @@ final class RutaModel {
         let codigo = texto.trimmingCharacters(in: .whitespaces).uppercased()
         guard codigo.count >= 3, codigo.count <= 7, let indice else { return nil }
         if let guardado = nombres[codigo] { return guardado }
-        let nombre = (try? indice.airport(codigo))?.name.capitalized
+        let apt = (try? indice.airport(codigo))
+            ?? (try? indice.search(codigo, limit: 5).first { $0.kind == .airport && $0.altIdent == codigo }).flatMap { try? indice.airport($0.ident) }
+        let nombre = apt.map { $0.name == $0.name.uppercased() ? $0.name.capitalized : $0.name }
         nombres[codigo] = nombre
         return nombre
     }
     @ObservationIgnored private var nombres: [String: String?] = [:]
+
+    /// Qué es un punto intermedio: "Aeródromo · Victoria", "VOR · Rosario", "Punto".
+    func descripcionPunto(_ codigo: String, indice: NavIndex?) -> String? {
+        let clave = codigo + "|" + origen
+        if let guardado = descripciones[clave] { return guardado }
+        if let propio = UserWaypoint.parse(codigo) {
+            func gms(_ v: Double, _ pos: String, _ neg: String) -> String {
+                let total = Int((abs(v) * 60).rounded())
+                return "\(total / 60)°\(String(format: "%02d", total % 60))'\(v < 0 ? neg : pos)"
+            }
+            return "Punto propio · \(gms(propio.coordinate.latitude, "N", "S")) \(gms(propio.coordinate.longitude, "E", "O"))"
+        }
+        guard let indice else { return nil }
+        // Hay códigos repetidos en el mundo (RAF es Rafaela y también un VOR en Arabia): se elige el más
+        // cercano al origen, igual que hace el planificador con los puntos intermedios.
+        let ref = (try? Self.resolver(origen, en: indice)).flatMap { o in
+            (try? indice.search(o, limit: 5))?.first { $0.kind == .airport && $0.ident == o }?.coordinate
+        }
+        let p = (try? indice.search(codigo, near: ref, limit: 50))?
+            .filter { $0.ident == codigo || $0.altIdent == codigo }
+            .min { a, b in
+                guard let ref else { return false }
+                return Geo.distanceNm(a.coordinate, ref) < Geo.distanceNm(b.coordinate, ref)
+            }
+        let texto = p.map { p -> String in
+            let nombre = p.kind == .airport ? (nombreAeropuerto(codigo, indice: indice) ?? p.name) : p.name.capitalized
+            return nombre.isEmpty || nombre == p.ident ? p.kind.nombre : "\(p.kind.nombre) · \(nombre)"
+        }
+        descripciones[clave] = texto
+        return texto
+    }
+    @ObservationIgnored private var descripciones: [String: String?] = [:]
 
     var nivelParaRuta: Int { nivelManual ?? (avion.category == .jet ? 350 : 80) }
 
@@ -179,12 +222,36 @@ final class RutaModel {
         swap(&origen, &destino)
         swap(&pistaSalida, &pistaLlegada)
         swap(&pistasOrigen, &pistasDestino)
+        puntosVia.reverse()
     }
 
     func salirDe(_ codigo: String) {
         if origen != codigo { pistaSalida = nil; pistasOrigen = [] }
         origen = codigo
         pedidosDePanel += 1
+    }
+
+    func pasarPor(_ codigo: String) {
+        agregarPunto(codigo)
+    }
+
+    /// Agrega un punto al final de los intermedios (o en `posicion`). Se puede repetir un punto si no queda pegado al mismo.
+    func agregarPunto(_ codigo: String, en posicion: Int? = nil) {
+        let c = codigo.trimmingCharacters(in: .whitespaces).uppercased()
+        guard !c.isEmpty else { return }
+        let i = min(max(0, posicion ?? puntosVia.count), puntosVia.count)
+        if i > 0, puntosVia[i - 1] == c { return }
+        if i < puntosVia.count, puntosVia[i] == c { return }
+        puntosVia.insert(c, at: i)
+    }
+
+    func quitarPunto(en i: Int) {
+        guard puntosVia.indices.contains(i) else { return }
+        puntosVia.remove(at: i)
+    }
+
+    func moverPuntos(desde: IndexSet, hasta: Int) {
+        puntosVia.move(fromOffsets: desde, toOffset: hasta)
     }
 
     func llegarA(_ codigo: String) {
@@ -316,7 +383,47 @@ final class RutaModel {
     }
 
     /// Busca rutas en segundo plano. La primera vez arma la red de aerovías (menos de un segundo).
-    func calcular(nav: NavegacionModel, carpeta: URL?) {
+    /// Recalcula sola cuando cambian los puntos o el modo, sin mover el mapa. Espera un instante
+    /// por si se agregan varios seguidos.
+    func recalcularAlEditar(nav: NavegacionModel, carpeta: URL?) {
+        tareaEdicion?.cancel()
+        guard nav.indice != nil, carpeta != nil,
+              !origen.trimmingCharacters(in: .whitespaces).isEmpty,
+              !destino.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        tareaEdicion = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, let self else { return }
+            // Mismo origen y destino ya calculados: solo se rearma la ruta (rápido), se mantiene el clima.
+            if let plan = self.planificador, let indice = nav.indice, self.planificadorDe == ObjectIdentifier(indice),
+               !self.opciones.isEmpty,
+               let o = try? Self.resolver(self.origen, en: indice), o == self.opciones[0].origin.ident,
+               let d = try? Self.resolver(self.destino, en: indice), d == self.opciones[0].destination.ident {
+                let pedido = RouteRequest(
+                    origin: o, destination: d,
+                    departureRunway: self.pistaSalida ?? self.vientoSalida?.runway,
+                    arrivalRunway: self.pistaLlegada ?? self.vientoLlegada?.runway,
+                    cruiseFL: self.nivelParaRuta, alternatives: 3, via: self.puntosVia, directOnly: self.manual)
+                do {
+                    let nuevas = try await Task.detached(priority: .userInitiated) { try plan.routes(pedido) }.value
+                    guard !Task.isCancelled else { return }
+                    self.opciones = nuevas
+                    self.elegida = 0
+                    self.fmsGuardado = nil
+                    self.fmsError = nil
+                    self.estado = .listo
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    self.opciones = []
+                    self.estado = .error(String(describing: error))
+                }
+            } else {
+                self.calcular(nav: nav, carpeta: carpeta, centrar: false)
+            }
+        }
+    }
+    @ObservationIgnored private var tareaEdicion: Task<Void, Never>?
+
+    func calcular(nav: NavegacionModel, carpeta: URL?, centrar: Bool = true) {
         guard let indice = nav.indice, let carpeta else {
             estado = .error("Primero elegí la carpeta de X-Plane en la pestaña Pruebas.")
             return
@@ -324,7 +431,7 @@ final class RutaModel {
         let id = ObjectIdentifier(indice)
         let existente = planificadorDe == id ? planificador : nil
         estado = .calculando(existente == nil ? "Armando la red de aerovías…" : "Buscando rutas…")
-        let textoOrigen = origen, textoDestino = destino
+        let textoOrigen = origen, textoDestino = destino, puntosVia = puntosVia, manual = manual
         let nivel = nivelParaRuta, ps = pistaSalida, pl = pistaLlegada
         let pistaMinima = avion.minRunwayM
 
@@ -369,7 +476,7 @@ final class RutaModel {
                     let opciones = try plan.routes(RouteRequest(
                         origin: o, destination: d,
                         departureRunway: ps ?? vientoO?.runway, arrivalRunway: pl ?? vientoD?.runway,
-                        cruiseFL: nivel, alternatives: 3
+                        cruiseFL: nivel, alternatives: 3, via: puntosVia, directOnly: manual
                     ))
                     let alternativo = try? AlternatePicker.pick(for: d, excluding: [o], minRunwayM: pistaMinima, in: indice)
                     // Pronósticos (TAF) del destino y del alternativo, si tienen.
@@ -438,7 +545,7 @@ final class RutaModel {
                 elegida = 0
                 estado = .listo
                 fotoDelPerfilSiLaPideLaPrueba()
-                if let primera = r.opciones.first {
+                if centrar, let primera = r.opciones.first {
                     withAnimation(.easeInOut(duration: 0.6)) { nav.camara = .region(Self.region(de: primera)) }
                 }
             } catch {

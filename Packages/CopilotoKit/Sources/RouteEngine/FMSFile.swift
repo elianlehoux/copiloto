@@ -62,7 +62,9 @@ public struct FMSFile: Hashable, Sendable {
     ///   - departureRunway/arrivalRunway: "13", "01"… Si hay SID o STAR conviene darlas.
     public static func make(route r: RouteOption, cycle: String, departureRunway: String?, arrivalRunway: String?,
                             approach: String?, approachTransition: String? = nil, originElevationFt: Int, destinationElevationFt: Int,
-                            kind: (RouteWaypoint) -> Int) -> FMSFile {
+                            kind userKind: (RouteWaypoint) -> Int) -> FMSFile {
+        // Los puntos propios (por coordenadas) van como lat/lon sin nombre en la base del avión.
+        func kind(_ w: RouteWaypoint) -> Int { w.region == UserWaypoint.region ? 28 : userKind(w) }
         var points = [Waypoint(type: 1, ident: r.origin.ident, via: "ADEP", altitudeFt: Double(originElevationFt), coordinate: r.origin.coordinate)]
         points.append(Waypoint(type: kind(r.start), ident: r.start.ident, via: "DRCT", altitudeFt: 0, coordinate: r.start.coordinate))
         for s in r.steps {

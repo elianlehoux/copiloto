@@ -57,6 +57,66 @@ struct RouteEngineTests {
         #expect(!options.contains { $0.airways.contains("UM9") })
     }
 
+    @Test func pasaPorPuntosIntermedios() throws {
+        let (planner, _) = try makePlanner()
+        let options = try planner.routes(RouteRequest(origin: "XORI", destination: "XDES", via: ["vvv"]))
+        #expect(!options.isEmpty)
+        for o in options {
+            #expect(o.waypoints.map(\.ident).contains("VVV"))
+            #expect(o.waypoints.first?.ident == "XORI")
+            #expect(o.waypoints.last?.ident == "XDES")
+            #expect(o.waypoints.filter { $0.ident == "XDES" }.count == 1)
+        }
+        // La opción todo directo siempre está.
+        #expect(options.contains { $0.routeString == "VVV" })
+        #expect(throws: RouteError.unknownPoint("NOEXI")) {
+            try planner.routes(RouteRequest(origin: "XORI", destination: "XDES", via: ["NOEXI"]))
+        }
+    }
+
+    @Test func rutaManualDirectaYTramos() throws {
+        let (planner, _) = try makePlanner()
+        let manual = try #require(try planner.routes(RouteRequest(origin: "XORI", destination: "XDES", via: ["VVV"], directOnly: true)).first)
+        #expect(manual.sid == nil && manual.star == nil)
+        #expect(manual.waypoints.map(\.ident) == ["XORI", "VVV", "XDES"])
+        #expect(manual.legs.count == 2)
+        #expect(manual.legs.allSatisfy { $0.via == nil })
+        #expect(abs((manual.legs.last?.cumulativeNm ?? 0) - manual.distanceNm) < 0.01)
+        let sinPuntos = try #require(try planner.routes(RouteRequest(origin: "XORI", destination: "XDES", directOnly: true)).first)
+        #expect(sinPuntos.legs.count == 1)
+        #expect(sinPuntos.routeString == "DCT")
+    }
+
+    @Test func tramosDeRutaPorAerovias() throws {
+        let (planner, _) = try makePlanner()
+        let r = try #require(try planner.routes(RouteRequest(origin: "XORI", destination: "XDES", alternatives: 1)).first)
+        let legs = r.legs
+        #expect(legs.first?.from.ident == "XORI")
+        #expect(legs.last?.to.ident == "XDES")
+        #expect(legs.contains { $0.via == "UA1" })
+        #expect(abs((legs.last?.cumulativeNm ?? 0) - r.distanceNm) < 0.5)
+        #expect(legs.allSatisfy { $0.trueCourse >= 0 && $0.trueCourse < 360 })
+    }
+
+    @Test func puntosPropiosPorCoordenadas() throws {
+        let a = try #require(UserWaypoint.parse("3235S06011W"))
+        #expect(abs(a.coordinate.latitude - -32.5833) < 0.001)
+        #expect(abs(a.coordinate.longitude - -60.1833) < 0.001)
+        #expect(a.region == UserWaypoint.region)
+        let b = try #require(UserWaypoint.parse("-32.5833, -60.1833"))
+        #expect(b.ident == "3235S06011W")
+        #expect(UserWaypoint.parse("VIC") == nil)
+        #expect(UserWaypoint.parse("ESKAD") == nil)
+        #expect(UserWaypoint.ident(for: Coordinate(latitude: 34.5, longitude: 58.25)) == "3430N05815E")
+
+        let (planner, _) = try makePlanner()
+        let r = try #require(try planner.routes(RouteRequest(origin: "XORI", destination: "XDES", via: ["3330S05900W"], directOnly: true)).first)
+        #expect(r.waypoints.map(\.ident) == ["XORI", "3330S05900W", "XDES"])
+        let fms = FMSFile.make(route: r, cycle: "2401", departureRunway: nil, arrivalRunway: nil, approach: nil,
+                               originElevationFt: 0, destinationElevationFt: 0) { _ in 11 }
+        #expect(fms.text.contains("28 3330S05900W DRCT"))
+    }
+
     @Test func alternativasDistintas() throws {
         let (planner, _) = try makePlanner()
         let options = try planner.routes(RouteRequest(origin: "XORI", destination: "XDES", alternatives: 3))

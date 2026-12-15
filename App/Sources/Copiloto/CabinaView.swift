@@ -11,11 +11,28 @@ struct Capas: Equatable {
     var puntos = true
     var aerovias = true
     var avion = true
-    var relieve = false
+    var estilo: EstiloMapa = EstiloMapa(rawValue: UserDefaults.standard.string(forKey: "estiloMapa") ?? "") ?? .claro
 }
 
-/// La ventana principal, con la estructura "Cabina": chat a la izquierda, mapa al centro
-/// y a la derecha la ficha del lugar elegido (después ahí va el plan de vuelo) o las pruebas.
+/// Cómo se ve el mapa de fondo.
+enum EstiloMapa: String, CaseIterable, Identifiable {
+    /// Blanco y gris, para que resalten la ruta y los puntos (como una carta).
+    case claro
+    /// El mapa normal, con colores y relieve.
+    case normal
+    case satelite
+    var id: String { rawValue }
+    var nombre: String {
+        switch self {
+        case .claro: return "Claro"
+        case .normal: return "Normal"
+        case .satelite: return "Satélite"
+        }
+    }
+}
+
+/// La ventana principal: a la izquierda el recorrido y los tramos, el mapa al centro
+/// y a la derecha la búsqueda de rutas y el plan, la ficha del lugar elegido o las pruebas.
 struct CabinaView: View {
     enum PanelDerecho: String, CaseIterable, Identifiable {
         case ruta = "Ruta"
@@ -26,7 +43,8 @@ struct CabinaView: View {
 
     @State private var capas = Capas()
     @State private var panel: PanelDerecho = .ruta
-    @AppStorage("tema") private var tema: Tema = .sistema
+    @State private var verIA = false
+    @AppStorage("tema") private var tema: Tema = .oscuro
     @Environment(NavegacionModel.self) private var nav
     @Environment(PruebasModel.self) private var pruebas
     @Environment(RutaModel.self) private var ruta
@@ -40,6 +58,7 @@ struct CabinaView: View {
             CapasPanel(capas: $capas)
                 .marcaTutorial("capas")
                 .padding(12)
+                .fixedSize()
             BuscadorView()
                 .marcaTutorial("buscador")
                 .padding(12)
@@ -62,9 +81,8 @@ struct CabinaView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ChatPanel()
-                .frame(width: 290)
-                .marcaTutorial("chat")
+            PlanPanel()
+                .frame(width: 320)
             Divider()
             centro
             Divider()
@@ -117,6 +135,16 @@ struct CabinaView: View {
                 EstadoXPlane()
             }
             ToolbarItem(placement: .primaryAction) {
+                Button { verIA.toggle() } label: {
+                    Label("Copiloto IA", systemImage: "bubble.left.and.text.bubble.right")
+                }
+                .help("El chat con el copiloto (llega en la fase 4)")
+                .popover(isPresented: $verIA, arrowEdge: .bottom) {
+                    ChatPanel().frame(width: 300, height: 260)
+                }
+                .marcaTutorial("chat")
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Button { tutorial.empezar() } label: {
                     Label("Cómo usar Copiloto", systemImage: "questionmark.circle")
                 }
@@ -127,7 +155,7 @@ struct CabinaView: View {
                     ForEach(Tema.allCases) { Text($0.nombre).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                .help("Modo claro, oscuro o el de la Mac")
+                .help("Ventana en modo claro u oscuro")
             }
         }
         .task {
@@ -200,7 +228,9 @@ private struct AvanceEnVivo: View {
     @Environment(RutaModel.self) private var ruta
 
     var body: some View {
-        if let avance = enVivo.avance(en: ruta.rutaElegida), let p = enVivo.posicion {
+        // Solo volando y cerca de la ruta planificada; si estás en tierra o volando otra cosa, no molesta.
+        if let avance = enVivo.avance(en: ruta.rutaElegida), let p = enVivo.posicion,
+           p.groundSpeedKt > 40, abs(avance.crossTrackNm) < 50 {
             AvanceView(avance: avance, posicion: p, plan: ruta.plan)
         }
     }
@@ -231,9 +261,9 @@ private struct AvanceView: View {
                 }
             }
             dato("Velocidad", "\(Int(posicion.groundSpeedKt.rounded())) kt")
-            if abs(avance.crossTrackNm) >= 1 {
-                dato("Fuera de ruta", String(format: "%.0f NM a la %@", abs(avance.crossTrackNm), avance.crossTrackNm > 0 ? "derecha" : "izquierda"))
-                    .foregroundStyle(.orange)
+            // Solo informa: volar fuera de la ruta planificada (practicar, desvíos) no es un error.
+            if abs(avance.crossTrackNm) >= 3, abs(avance.crossTrackNm) < 50 {
+                dato("Te corriste", String(format: "%.0f NM a la %@", abs(avance.crossTrackNm), avance.crossTrackNm > 0 ? "derecha" : "izquierda"))
             }
         }
         .padding(.horizontal, 14)
@@ -274,24 +304,43 @@ private struct ChatPanel: View {
     }
 }
 
-/// Botones flotantes para las capas del mapa.
+/// Botón chico arriba a la izquierda del mapa: abre las capas y el estilo del mapa en un globo.
 private struct CapasPanel: View {
     @Binding var capas: Capas
+    @State private var abierto = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Capas").font(.caption).foregroundStyle(.secondary)
-            Toggle("Ruta", isOn: $capas.ruta)
-            Toggle("Aeropuertos", isOn: $capas.aeropuertos)
-            Toggle("Radioayudas", isOn: $capas.radioayudas)
-            Toggle("Puntos", isOn: $capas.puntos)
-            Toggle("Aerovías", isOn: $capas.aerovias)
-            Toggle("Avión", isOn: $capas.avion)
-            Toggle("Relieve", isOn: $capas.relieve)
+        Button { abierto.toggle() } label: {
+            Image(systemName: "square.3.layers.3d")
+                .font(.system(size: 14, weight: .semibold))
+                .frame(width: 32, height: 32)
+                .contentShape(Rectangle())
         }
-        .toggleStyle(.checkbox)
-        .font(.callout)
-        .padding(10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .buttonStyle(.plain)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
+        .help("Capas y estilo del mapa")
+        .popover(isPresented: $abierto, arrowEdge: .trailing) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Mostrar").font(.caption).foregroundStyle(.secondary)
+                Toggle("Ruta", isOn: $capas.ruta)
+                Toggle("Aeropuertos", isOn: $capas.aeropuertos)
+                Toggle("Radioayudas", isOn: $capas.radioayudas)
+                Toggle("Puntos", isOn: $capas.puntos)
+                Toggle("Aerovías", isOn: $capas.aerovias)
+                Toggle("Avión", isOn: $capas.avion)
+                Text("Mapa").font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+                Picker("Mapa", selection: $capas.estilo) {
+                    ForEach(EstiloMapa.allCases) { Text($0.nombre).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .onChange(of: capas.estilo) { _, nuevo in UserDefaults.standard.set(nuevo.rawValue, forKey: "estiloMapa") }
+            }
+            .toggleStyle(.checkbox)
+            .font(.callout)
+            .padding(12)
+            .frame(width: 200)
+        }
     }
 }

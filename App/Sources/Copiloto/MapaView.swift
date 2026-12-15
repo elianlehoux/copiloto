@@ -1,6 +1,7 @@
 import MapKit
 import NavData
 import NavIndex
+import RouteEngine
 import SwiftUI
 
 /// El mapa: aeropuertos, radioayudas, puntos y aerovías de X-Plane según el zoom,
@@ -11,11 +12,35 @@ struct MapaView: View {
     @Environment(RutaModel.self) private var ruta
     /// Lo que cambia mientras se mueve el mapa: solo lo lee el avión, así el resto no se redibuja.
     @State private var camara = CamaraMapa()
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var estilo: MapStyle {
+        switch capas.estilo {
+        case .claro: return .standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll)
+        case .normal: return .standard(elevation: .realistic, pointsOfInterest: .excludingAll)
+        case .satelite: return .hybrid(elevation: .realistic, pointsOfInterest: .excludingAll)
+        }
+    }
 
     var body: some View {
         @Bindable var nav = nav
         MapReader { proxy in
             mapa(posicion: $nav.camara)
+                .onTapGesture { lugar in
+                    // Con «Marcar en el mapa» prendido, cada toque suma un punto propio en ese lugar.
+                    guard ruta.marcandoEnMapa, let c = proxy.convert(lugar, from: .local) else { return }
+                    // Si el toque cae sobre un punto del mapa usa ese (el mismo que agrega el toque en el símbolo,
+                    // así no se suma dos veces); si no, un punto propio en esa coordenada.
+                    let cercano = puntosVisibles
+                        .compactMap { p -> (NavPoint, CGFloat)? in
+                            guard let s = proxy.convert(p.coordinate.cl, to: .local) else { return nil }
+                            return (p, hypot(s.x - lugar.x, s.y - lugar.y))
+                        }
+                        .filter { $0.1 < 14 }
+                        .min { $0.1 < $1.1 }?.0
+                    ruta.agregarPunto(cercano.map { $0.altIdent ?? $0.ident }
+                                      ?? UserWaypoint.waypoint(at: Coordinate(latitude: c.latitude, longitude: c.longitude)).ident)
+                }
                 .onMapCameraChange(frequency: .continuous) { contexto in
                     camara.cambios &+= 1
                     camara.rumbo = contexto.camera.heading
@@ -78,14 +103,17 @@ struct MapaView: View {
             ForEach(puntosVisibles) { punto in
                 Annotation(punto.ident, coordinate: punto.coordinate.cl, anchor: .center) {
                     SimboloPunto(punto: punto, seleccionado: nav.seleccionado?.id == punto.id, conEtiqueta: muestraEtiqueta(punto))
-                        .onTapGesture { nav.seleccionar(punto, centrar: false) }
+                        .onTapGesture {
+                            if ruta.marcandoEnMapa { ruta.agregarPunto(punto.altIdent ?? punto.ident) }
+                            else { nav.seleccionar(punto, centrar: false) }
+                        }
                 }
                 .annotationTitles(.hidden)
             }
         }
-        .mapStyle(capas.relieve
-                  ? .hybrid(elevation: .realistic)
-                  : .standard(elevation: .realistic, pointsOfInterest: .excludingAll))
+        .mapStyle(estilo)
+        // El estilo claro es blanco aunque la ventana esté en modo oscuro, como una carta en papel.
+        .environment(\.colorScheme, capas.estilo == .claro ? .light : colorScheme)
         .mapControls {
             MapCompass()
             MapScaleView()

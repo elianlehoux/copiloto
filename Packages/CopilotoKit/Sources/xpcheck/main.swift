@@ -19,7 +19,7 @@ Uso:
       Lee radioayudas y aeropuertos (pistas, puestos, frecuencias).
   xpcheck indice <carpeta de X-Plane 12> [--salida archivo] [--forzar] [--buscar texto]
       Arma el índice de búsqueda y mapa, y mide qué tan rápido responde.
-  xpcheck ruta <carpeta de X-Plane 12> <origen> <destino> [--nivel 350] [--pista-salida 13] [--pista-llegada 18] [--alternativas 3] [--avion B738|A333|C172] [--carga kg] [--fms archivo] [--indice archivo]
+  xpcheck ruta <carpeta de X-Plane 12> <origen> <destino> [--nivel 350] [--pista-salida 13] [--pista-llegada 18] [--alternativas 3] [--por VIC,PAR] [--avion B738|A333|C172] [--carga kg] [--fms archivo] [--indice archivo]
       Arma rutas por aerovías sin IA y el plan de la primera: nivel, perfil, combustible y pesos.
   xpcheck xplane [--puerto 8086]
       Se conecta a X-Plane abierto y muestra la versión y la posición del avión.
@@ -243,7 +243,8 @@ func runRoute(_ args: [String]) async -> Int32 {
             departureRunway: option("--pista-salida", in: args),
             arrivalRunway: option("--pista-llegada", in: args),
             cruiseFL: option("--nivel", in: args).flatMap(Int.init) ?? 350,
-            alternatives: option("--alternativas", in: args).flatMap(Int.init) ?? 3
+            alternatives: option("--alternativas", in: args).flatMap(Int.init) ?? 3,
+            via: (option("--por", in: args) ?? "").split(separator: ",").map(String.init)
         )
         var options: [RouteOption] = []
         let t = try clock.measure { options = try planner.routes(request) }

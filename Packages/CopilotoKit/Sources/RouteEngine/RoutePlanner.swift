@@ -111,6 +111,45 @@ public struct RouteOption: Hashable, Sendable, Identifiable {
         return result
     }
 
+    /// Un tramo de la ruta, de un punto al siguiente, para leerla como en un plan de navegación.
+    public struct Leg: Hashable, Sendable {
+        public var from: RouteWaypoint
+        public var to: RouteWaypoint
+        /// Aerovía, "SID"/"STAR" para tramos de la salida o la llegada, o `nil` si es directo.
+        public var via: String?
+        public var distanceNm: Double
+        public var trueCourse: Double
+        /// Distancia acumulada desde el origen al final del tramo.
+        public var cumulativeNm: Double
+    }
+
+    /// Los tramos de punto a punto, con la salida y la llegada completas.
+    public var legs: [Leg] {
+        let path = fullPath
+        guard path.count >= 2 else { return [] }
+        var airwayTo: [String: String] = [:]
+        for s in steps { if let a = s.airway { airwayTo[s.to.ident] = a } }
+        let depIdents = Set(departurePoints.map(\.ident)), arrIdents = Set(arrivalPoints.map(\.ident))
+        var result: [Leg] = []
+        var total = 0.0
+        for (a, b) in zip(path, path.dropFirst()) {
+            let d = Geo.distanceNm(a.coordinate, b.coordinate)
+            total += d
+            var via = airwayTo[b.ident]
+            if via == nil, let sid, depIdents.contains(b.ident) || b.ident == start.ident && sid.fix.ident == b.ident { via = sid.ident }
+            if via == nil, let star, arrIdents.contains(b.ident) || (b.ident == destination.ident && !arrivalPoints.isEmpty) { via = star.ident }
+            result.append(Leg(from: a, to: b, via: via, distanceNm: d, trueCourse: Self.course(a.coordinate, b.coordinate), cumulativeNm: total))
+        }
+        return result
+    }
+
+    static func course(_ a: Coordinate, _ b: Coordinate) -> Double {
+        let p1 = a.latitude * .pi / 180, p2 = b.latitude * .pi / 180
+        let dl = (b.longitude - a.longitude) * .pi / 180
+        let deg = atan2(sin(dl) * cos(p2), cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl)) * 180 / .pi
+        return (deg + 360).truncatingRemainder(dividingBy: 360)
+    }
+
     /// Aerovías usadas, en orden y sin repetir.
     public var airways: [String] {
         var seen: [String] = []
@@ -128,8 +167,15 @@ public struct RouteRequest: Sendable {
     public var cruiseFL: Int
     /// Cuántas rutas distintas devolver.
     public var alternatives: Int
+    /// Puntos por los que la ruta tiene que pasar, en orden: aeródromos ("SAAV"), VOR o puntos.
+    public var via: [String]
+    /// Ruta manual: directo de punto a punto, sin aerovías ni salida o llegada publicadas.
+    public var directOnly: Bool
 
-    public init(origin: String, destination: String, departureRunway: String? = nil, arrivalRunway: String? = nil, cruiseFL: Int = 350, alternatives: Int = 3) {
+    public init(origin: String, destination: String, departureRunway: String? = nil, arrivalRunway: String? = nil, cruiseFL: Int = 350,
+                alternatives: Int = 3, via: [String] = [], directOnly: Bool = false) {
+        self.via = via
+        self.directOnly = directOnly
         self.origin = origin
         self.destination = destination
         self.departureRunway = departureRunway
@@ -142,10 +188,12 @@ public struct RouteRequest: Sendable {
 public enum RouteError: Error, Equatable, CustomStringConvertible {
     case unknownAirport(String)
     case noRoute(String, String)
+    case unknownPoint(String)
 
     public var description: String {
         switch self {
         case .unknownAirport(let code): return "No encontré el aeropuerto \(code)."
+        case .unknownPoint(let code): return "No encontré el punto \(code)."
         case .noRoute(let a, let b): return "No encontré una ruta por aerovías de \(a) a \(b)."
         }
     }
@@ -194,11 +242,26 @@ public final class RoutePlanner: Sendable {
         let originWP = RouteWaypoint(ident: origin.ident, region: origin.region ?? "", coordinate: oc)
         let destWP = RouteWaypoint(ident: destination.ident, region: destination.region ?? "", coordinate: dc)
 
+        let medio = Coordinate(latitude: (oc.latitude + dc.latitude) / 2, longitude: (oc.longitude + dc.longitude) / 2)
+        let vias = request.via.map { $0.trimmingCharacters(in: .whitespaces).uppercased() }.filter { !$0.isEmpty }
+        let viaPoints = try vias.map { code -> RouteWaypoint in
+            guard let p = viaPoint(code, near: medio) else { throw RouteError.unknownPoint(code) }
+            return p
+        }
+        if request.directOnly {
+            return [directRoute(origin: originWP, destination: destWP, through: viaPoints)]
+        }
+
         let depProcs = procedures(origin.ident)
         let arrProcs = procedures(destination.ident)
         var departures = endpoints(airport: originWP, procedures: depProcs, kind: .sid, runway: request.departureRunway)
         var arrivals = endpoints(airport: destWP, procedures: arrProcs, kind: .star, runway: request.arrivalRunway)
         guard !departures.isEmpty, !arrivals.isEmpty else { throw RouteError.noRoute(origin.ident, destination.ident) }
+
+        if !viaPoints.isEmpty {
+            return routesVia(viaPoints, origin: originWP, destination: destWP, departures: departures, arrivals: arrivals,
+                             depProcs: depProcs, arrProcs: arrProcs, request: request)
+        }
 
         var options: [RouteOption] = []
         var penalties: [Int64: Double] = [:]
@@ -228,6 +291,103 @@ public final class RoutePlanner: Sendable {
     }
 
     static func edgeKey(_ a: Int, _ b: Int) -> Int64 { Int64(a) << 32 | Int64(b) }
+
+    // MARK: Puntos intermedios
+
+    /// Un aeródromo, VOR, NDB o punto por su código (también el designador de la ANAC, "VIC").
+    /// Si hay varios con el mismo código, el más cercano a `near` (el medio del vuelo).
+    func viaPoint(_ code: String, near: Coordinate) -> RouteWaypoint? {
+        if let propio = UserWaypoint.parse(code) { return propio }
+        var candidates: [RouteWaypoint] = []
+        if let apt = try? index.airport(code), let c = apt.coordinate {
+            candidates.append(RouteWaypoint(ident: apt.ident, region: apt.region ?? "", coordinate: c))
+        }
+        for p in (try? index.search(code, near: near, limit: 50)) ?? []
+        where p.ident == code || p.altIdent == code {
+            candidates.append(RouteWaypoint(ident: p.ident, region: p.region, coordinate: p.coordinate))
+        }
+        return candidates.min { Geo.distanceNm($0.coordinate, near) < Geo.distanceNm($1.coordinate, near) }
+    }
+
+    /// Cómo entrar o salir de la red en un punto intermedio: el nodo mismo, o directo a los más cercanos.
+    func viaEndpoints(_ wp: RouteWaypoint) -> [Endpoint] {
+        if let n = graph.node(ident: wp.ident, region: wp.region) {
+            return [Endpoint(node: n, cost: 0, procedure: nil, connector: nil)]
+        }
+        return graph.nodes(near: wp.coordinate, radiusNm: 40, limit: 4).map {
+            Endpoint(node: $0.index, cost: $0.distanceNm * 1.2, procedure: nil, connector: wp)
+        }
+    }
+
+    /// Ruta que pasa por los puntos pedidos, en orden. Cada tramo va por aerovías si conviene
+    /// (no más de un 30 % más largo que el directo); si no, directo. Siempre suma la opción todo directo.
+    func routesVia(_ vias: [RouteWaypoint], origin: RouteWaypoint, destination: RouteWaypoint,
+                   departures: [Endpoint], arrivals: [Endpoint],
+                   depProcs: AirportProcedures?, arrProcs: AirportProcedures?, request: RouteRequest) -> [RouteOption] {
+        let stops = [origin] + vias + [destination]
+        var sid: RouteProcedure?, star: RouteProcedure?
+        var start: RouteWaypoint?
+        var steps: [RouteStep] = []
+
+        func append(_ step: RouteStep) {
+            if let last = steps.last?.to ?? start, last.ident == step.to.ident { return }
+            steps.append(step)
+        }
+
+        for i in 0..<(stops.count - 1) {
+            let a = stops[i], b = stops[i + 1]
+            let first = i == 0, last = i == stops.count - 2
+            let from = first ? departures : viaEndpoints(a)
+            let to = last ? arrivals : viaEndpoints(b)
+            let direct = Geo.distanceNm(a.coordinate, b.coordinate)
+            if let found = search(from: from, to: to, goal: b.coordinate, cruiseFL: request.cruiseFL, penalties: [:]) {
+                let leg = build(found, origin: a, destination: b)
+                if leg.distanceNm <= direct * 1.3 + 5 {
+                    if first { sid = leg.sid; start = leg.start } else { append(RouteStep(airway: nil, to: leg.start)) }
+                    leg.steps.forEach(append)
+                    if last { star = leg.star } else { append(RouteStep(airway: nil, to: b)) }
+                    continue
+                }
+            }
+            // Directo.
+            // (El destino no va como paso: la ruta siempre termina en él.)
+            if last { continue }
+            if first {
+                start = b
+            } else {
+                append(RouteStep(airway: nil, to: b))
+            }
+        }
+
+        var options: [RouteOption] = []
+        func finish(_ sid: RouteProcedure?, _ star: RouteProcedure?, _ start: RouteWaypoint, _ steps: [RouteStep]) {
+            var option = RouteOption(origin: origin, destination: destination, sid: sid, star: star,
+                                     start: start, steps: steps, distanceNm: 0, routeString: "", airwayChanges: 0)
+            addProcedurePoints(&option, departure: depProcs, arrival: arrProcs, request: request)
+            let path = option.fullPath
+            option.distanceNm = zip(path, path.dropFirst()).reduce(0) { $0 + Geo.distanceNm($1.0.coordinate, $1.1.coordinate) }
+            option.airwayChanges = max(0, option.airways.count - 1)
+            option.routeString = Self.routeString(option)
+            if !options.contains(where: { $0.routeString == option.routeString }) { options.append(option) }
+        }
+        finish(sid, star, start ?? destination, steps)
+        // Todo directo por los puntos pedidos (lo más común en vuelos chicos).
+        let direct = directRoute(origin: origin, destination: destination, through: vias)
+        if !options.contains(where: { $0.routeString == direct.routeString }) { options.append(direct) }
+        return options
+    }
+
+    /// Directo de punto a punto, como una navegación a la estima: sin aerovías ni procedimientos.
+    public func directRoute(origin: RouteWaypoint, destination: RouteWaypoint, through vias: [RouteWaypoint]) -> RouteOption {
+        let start = vias.first ?? destination
+        var option = RouteOption(origin: origin, destination: destination, sid: nil, star: nil, start: start,
+                                 steps: vias.dropFirst().map { RouteStep(airway: nil, to: $0) },
+                                 distanceNm: 0, routeString: "", airwayChanges: 0)
+        let path = option.fullPath
+        option.distanceNm = zip(path, path.dropFirst()).reduce(0) { $0 + Geo.distanceNm($1.0.coordinate, $1.1.coordinate) }
+        option.routeString = vias.isEmpty ? "DCT" : Self.routeString(option)
+        return option
+    }
 
     // MARK: Salidas y llegadas
 
@@ -497,5 +657,53 @@ struct MinHeap {
             i = m
         }
         return top
+    }
+}
+
+/// Puntos propios por coordenadas, para practicar o marcar puntos de control que no están en ninguna carta.
+/// Se escriben como en un plan de vuelo OACI ("3235S06011W": 32°35' S, 60°11' O) o en decimal ("-32.58,-60.19").
+public enum UserWaypoint {
+    /// Región que marca un punto propio (no viene de los datos de X-Plane).
+    public static let region = "USR"
+
+    public static func ident(for c: Coordinate) -> String {
+        func part(_ value: Double, degreeDigits: Int, pos: String, neg: String) -> String {
+            let total = Int((abs(value) * 60).rounded())
+            let d = total / 60, m = total % 60
+            return String(format: "%0\(degreeDigits)d%02d", d, m) + (value < 0 ? neg : pos)
+        }
+        return part(c.latitude, degreeDigits: 2, pos: "N", neg: "S") + part(c.longitude, degreeDigits: 3, pos: "E", neg: "W")
+    }
+
+    public static func waypoint(at c: Coordinate) -> RouteWaypoint {
+        let ident = ident(for: c)
+        // El punto queda en el centro del minuto que dice su nombre, así el nombre y la posición coinciden.
+        return parse(ident) ?? RouteWaypoint(ident: ident, region: region, coordinate: c)
+    }
+
+    public static func parse(_ text: String) -> RouteWaypoint? {
+        let t = text.trimmingCharacters(in: .whitespaces).uppercased()
+        // OACI: DDMM[NS]DDDMM[EW], o DD[NS]DDD[EW].
+        let chars = Array(t)
+        func number(_ s: ArraySlice<Character>) -> Int? { Int(String(s)) }
+        if chars.count == 11, let ns = chars.dropFirst(4).first, let ew = chars.last, "NS".contains(ns), "EW".contains(ew),
+           let latD = number(chars[0..<2]), let latM = number(chars[2..<4]), let lonD = number(chars[5..<8]), let lonM = number(chars[8..<10]),
+           latD <= 90, lonD <= 180, latM < 60, lonM < 60 {
+            let lat = (Double(latD) + Double(latM) / 60) * (ns == "S" ? -1 : 1)
+            let lon = (Double(lonD) + Double(lonM) / 60) * (ew == "W" ? -1 : 1)
+            return RouteWaypoint(ident: t, region: region, coordinate: Coordinate(latitude: lat, longitude: lon))
+        }
+        if chars.count == 7, "NS".contains(chars[2]), "EW".contains(chars[6]),
+           let latD = number(chars[0..<2]), let lonD = number(chars[3..<6]), latD <= 90, lonD <= 180 {
+            let c = Coordinate(latitude: Double(latD) * (chars[2] == "S" ? -1 : 1), longitude: Double(lonD) * (chars[6] == "W" ? -1 : 1))
+            return RouteWaypoint(ident: ident(for: c), region: region, coordinate: c)
+        }
+        // Decimal: "-32.58,-60.19" o "-32.58 -60.19".
+        let parts = t.split(whereSeparator: { $0 == "," || $0 == " " || $0 == ";" }).compactMap { Double($0) }
+        if parts.count == 2, abs(parts[0]) <= 90, abs(parts[1]) <= 180, t.contains(".") || t.contains(",") {
+            let c = Coordinate(latitude: parts[0], longitude: parts[1])
+            return RouteWaypoint(ident: ident(for: c), region: region, coordinate: c)
+        }
+        return nil
     }
 }

@@ -92,21 +92,7 @@ struct RutaView: View {
     private func formulario(ruta: RutaModel) -> some View {
         @Bindable var ruta = ruta
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 8) {
-                CampoAeropuerto(titulo: "Desde", texto: $ruta.origen, nombre: ruta.nombreAeropuerto(ruta.origen, indice: nav.indice))
-                Button { ruta.invertir() } label: {
-                    Image(systemName: "arrow.left.arrow.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 30, height: 30)
-                        .background(Estilo.relleno, in: Circle())
-                        .overlay(Circle().strokeBorder(Estilo.borde))
-                }
-                .buttonStyle(.plain)
-                .help("Invertir origen y destino")
-                CampoAeropuerto(titulo: "Hasta", texto: $ruta.destino, nombre: ruta.nombreAeropuerto(ruta.destino, indice: nav.indice), derecha: true)
-            }
-            .marcaTutorial("aeropuertos")
+            ResumenRecorrido()
             VStack(alignment: .leading, spacing: 12) {
             Picker("Avión", selection: Binding(get: { ruta.avion.id }, set: { id in
                 if let a = AircraftProfile.named(id) { ruta.avion = a }
@@ -128,18 +114,6 @@ struct RutaView: View {
                     selectorPista("Pista de llegada", seleccion: $ruta.pistaLlegada, pistas: ruta.pistasDestino)
                 }
             }
-            Button {
-                ruta.calcular(nav: nav, carpeta: pruebas.carpetaXPlane)
-            } label: {
-                Text("Buscar rutas")
-                    .fontWeight(.semibold)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .keyboardShortcut(.defaultAction)
-            .disabled(ruta.calculando || nav.indice == nil)
-            .marcaTutorial("buscar")
         }
         .tarjeta()
     }
@@ -204,7 +178,7 @@ struct RutaView: View {
         Group {
             switch ruta.estado {
             case .inactivo:
-                Text("Escribí el código OACI (SABE), el IATA (AEP) o el nombre de la ciudad, y buscá. El copiloto propone hasta tres rutas por aerovías con salidas y llegadas publicadas.")
+                Text("Armá tu recorrido en el panel de la izquierda y apretá «Buscar rutas». En Automática el copiloto propone hasta tres rutas por aerovías con salidas y llegadas publicadas; en Manual va directo por tus puntos.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             case .calculando(let texto):
@@ -223,30 +197,23 @@ struct RutaView: View {
     }
 }
 
-private struct CampoAeropuerto: View {
-    let titulo: String
-    @Binding var texto: String
-    let nombre: String?
-    var derecha = false
+/// Recordatorio del recorrido (se edita en el panel de la izquierda).
+private struct ResumenRecorrido: View {
+    @Environment(RutaModel.self) private var ruta
 
     var body: some View {
-        VStack(alignment: derecha ? .trailing : .leading, spacing: 1) {
-            Text(titulo).font(Estilo.clave).foregroundStyle(.secondary)
-            TextField("OACI o ciudad", text: $texto)
-                .textFieldStyle(.plain)
-                .font(.system(size: 24, weight: .bold))
-                .multilineTextAlignment(derecha ? .trailing : .leading)
-                .autocorrectionDisabled()
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Estilo.relleno, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            Text(nombre ?? " ")
-                .font(Estilo.clave)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
+        HStack(spacing: 6) {
+            Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").foregroundStyle(.secondary)
+            Text(([ruta.origen] + ruta.puntosVia + [ruta.destino]).map { $0.uppercased() }.joined(separator: " › "))
+                .font(.system(.callout, design: .monospaced).weight(.semibold))
+                .lineLimit(2)
+            Spacer(minLength: 0)
+            Text(ruta.manual ? "Manual" : "Automática")
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(Estilo.chip, in: Capsule())
         }
-        .frame(maxWidth: .infinity, alignment: derecha ? .trailing : .leading)
+        .help("El recorrido se arma en el panel de la izquierda.")
     }
 }
 

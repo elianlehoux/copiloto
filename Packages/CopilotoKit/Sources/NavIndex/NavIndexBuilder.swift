@@ -76,8 +76,15 @@ extension NavIndex {
                 var ndbCoords: [String: Coordinate] = [:]
                 var vhfCoords: [String: Coordinate] = [:]
 
-                for a in airports {
+                // Argentina: denominación y designador oficiales de la ANAC.
+                let anac = ANACAerodromos.emparejar(airports)
+
+                for var a in airports {
                     guard let c = a.coordinate else { continue }
+                    let oficial = anac[a.ident]
+                    if let oficial { a.name = oficial.nombre }
+                    let alterno = a.iata ?? (oficial.map(\.local).flatMap { $0 == a.ident ? nil : $0 })
+                    let textoBusqueda = [a.city, oficial?.local].compactMap { $0 }.joined(separator: " ")
                     let rank: Int
                     switch a.kind {
                     case .heliport: rank = 1
@@ -85,8 +92,8 @@ extension NavIndex {
                     case .land: rank = max(2, Int(a.longestRunwayM / (a.hasPavedRunway ? 1 : 4)))
                     }
                     let id = try writer.point(
-                        kind: .airport, ident: a.ident, altIdent: a.iata, name: a.name, region: a.region ?? "",
-                        coordinate: c, detail: a.city, rank: rank, searchable: true, city: a.city
+                        kind: .airport, ident: a.ident, altIdent: alterno, name: a.name, region: a.region ?? "",
+                        coordinate: c, detail: a.city, rank: rank, searchable: true, city: textoBusqueda.isEmpty ? nil : textoBusqueda
                     )
                     try writer.airport(a, pointID: id)
                 }
@@ -97,6 +104,11 @@ extension NavIndex {
                     case .vor:
                         kind = .vor
                         vhfCoords["\(n.ident)|\(n.region)"] = n.coordinate
+                        // Declinación con la que está alineado el VOR: sirve para pasar rumbos a magnéticos.
+                        var v = n.extra
+                        if v > 180 { v -= 360 }
+                        try db.prepare("INSERT INTO variations VALUES (?, ?, ?)")
+                            .run([.double(n.coordinate.latitude), .double(n.coordinate.longitude), .double(v)])
                     case .ndb:
                         kind = .ndb
                         ndbCoords["\(n.ident)|\(n.region)"] = n.coordinate
@@ -211,6 +223,7 @@ extension NavIndex {
                 lat1 REAL, lon1 REAL, lat2 REAL, lon2 REAL, level INTEGER, direction TEXT, base INTEGER, top INTEGER
             );
             CREATE VIRTUAL TABLE airway_rtree USING rtree(id, min_lat, max_lat, min_lon, max_lon);
+            CREATE TABLE variations (lat REAL NOT NULL, lon REAL NOT NULL, variation REAL NOT NULL);
             """)
     }
 
