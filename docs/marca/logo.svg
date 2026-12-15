@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="cielo" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1E5BD8"/>
+      <stop offset="1" stop-color="#0B1F4D"/>
+    </linearGradient>
+    <linearGradient id="brillo" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Fondo con la forma de los íconos de macOS -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#cielo)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#brillo)"/>
+  <!-- Rosa de los vientos de fondo -->
+  <g stroke="#FFFFFF" stroke-opacity="0.13" fill="none" stroke-width="6">
+    <circle cx="512" cy="512" r="300"/>
+    <circle cx="512" cy="512" r="210"/>
+  </g>
+  <g stroke="#FFFFFF" stroke-opacity="0.13" stroke-width="6">
+    <line x1="512" y1="190" x2="512" y2="250"/>
+    <line x1="512" y1="774" x2="512" y2="834"/>
+    <line x1="190" y1="512" x2="250" y2="512"/>
+    <line x1="774" y1="512" x2="834" y2="512"/>
+  </g>
+  <text x="512" y="182" font-family="Helvetica Neue, Helvetica, Arial" font-weight="700" font-size="54" fill="#FFFFFF" fill-opacity="0.35" text-anchor="middle">N</text>
+  <!-- La ruta: punto de partida, dos puntos de control y el avión -->
+  <path d="M 262 742 L 420 560 L 600 610 L 700 400" fill="none" stroke="#FFFFFF" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 0"/>
+  <circle cx="262" cy="742" r="40" fill="#FFB020" stroke="#FFFFFF" stroke-width="14"/>
+  <circle cx="420" cy="560" r="26" fill="#FFFFFF"/>
+  <circle cx="600" cy="610" r="26" fill="#FFFFFF"/>
+  <!-- Avión, mirando a lo largo del último tramo -->
+  <g transform="translate(722 352) rotate(26)">
+    <path fill="#FFFFFF" d="
+      M 0 -130
+      C 14 -130 20 -112 20 -94
+      L 20 -36
+      L 120 22 L 120 50 L 20 22
+      L 20 74
+      L 52 98 L 52 120 L 0 106
+      L -52 120 L -52 98 L -20 74
+      L -20 22 L -120 50 L -120 22 L -20 -36
+      L -20 -94
+      C -20 -112 -14 -130 0 -130 Z"/>
+  </g>
+</svg>

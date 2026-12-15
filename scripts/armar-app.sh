@@ -27,6 +27,7 @@ if [ -d "$APP" ]; then
 fi
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BINARIO" "$APP/Contents/MacOS/Copiloto"
+cp "$RAIZ/App/Recursos/Copiloto.icns" "$APP/Contents/Resources/Copiloto.icns"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -37,6 +38,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>Copiloto</string>
   <key>CFBundleIdentifier</key><string>app.copiloto.xplane</string>
   <key>CFBundleExecutable</key><string>Copiloto</string>
+  <key>CFBundleIconFile</key><string>Copiloto</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>1</string>
